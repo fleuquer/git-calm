@@ -9,6 +9,7 @@ import type { DailyState } from './services/daily';
 import { DailyBanner } from './components/DailyBanner';
 import { ChatMentionToasts } from './components/ChatMentionToasts';
 import { ChatInbox } from './components/ChatInbox';
+import { ReminderToasts } from './components/ReminderToasts';
 import { requestChatTab, type ChatMessage } from './services/cardChat';
 import { presenceCardKey } from './services/presence';
 import { LoginForm } from './components/LoginForm';
@@ -1499,15 +1500,21 @@ function App() {
         />
       </div>
 
-      {/* Avisos da conversa dos cards (menções e cards em que estou) */}
-      <ChatMentionToasts
-        token={token}
-        org={org}
-        myLogin={user?.login}
-        enabled={orgEventsOn}
-        openCardKey={isCardModalOpen && selectedCard ? presenceCardKey(selectedCard.repo, selectedCard.number) : undefined}
-        onOpen={openChatMention}
-      />
+      {/* Avisos no canto inferior direito: lembretes na hora e conversa dos cards */}
+      <div className="fixed z-[60] right-4 bottom-24 w-[min(340px,calc(100vw-2rem))] space-y-2">
+        <ReminderToasts
+          openCard={isCardModalOpen ? selectedCard : null}
+          onOpen={r => { handleOpenFromHistory({ number: r.number, repo: r.repo, url: r.url }); }}
+        />
+        <ChatMentionToasts
+          token={token}
+          org={org}
+          myLogin={user?.login}
+          enabled={orgEventsOn}
+          openCardKey={isCardModalOpen && selectedCard ? presenceCardKey(selectedCard.repo, selectedCard.number) : undefined}
+          onOpen={openChatMention}
+        />
+      </div>
 
       {/* Footer */}
       <footer className="shrink-0 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 py-1.5 px-4 flex items-center justify-between">

@@ -98,7 +98,7 @@ export function ChatMentionToasts({ token, org, myLogin, openCardKey, enabled, o
   const shown = threads.slice(0, MAX);
 
   return (
-    <div className="fixed z-[60] right-4 bottom-24 w-[min(340px,calc(100vw-2rem))] space-y-2">
+    <div className="space-y-2">
       {shown.map(t => {
         const m = t.ultima;
         const fuiMencionado = items.some(x => x.card_key === t.cardKey && mentionsMe(x, myLogin));

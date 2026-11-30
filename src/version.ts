@@ -19,8 +19,13 @@ export const CHANGELOG: VersionEntry[] = [
     date: '2026-11-30',
     label: '',
     changes: [
+      { type: 'improvement', description: 'No canto inferior esquerdo, "Lembretes" e "Fixados" são painéis separados: cada um recolhe para a sua aba, abre ao passar o mouse e fica aberto sem mexer no outro. Os lembretes de cards que não estão no quadro também aparecem lá' },
+      { type: 'improvement', description: 'Os lembretes são só seus e ficam guardados neste navegador, como os cards fixados' },
       { type: 'improvement', description: 'Conversa no card avisa quem está ligado ao card (quem abriu a issue, os responsáveis, quem comentou e quem já falou na conversa), sem precisar de @; o @ fica para chamar quem não está no card. Embaixo da caixa de mensagem aparece quem vai ser avisado' },
       { type: 'improvement', description: 'Os avisos da conversa vêm um por card, com quantas mensagens chegaram, e dispensar o aviso não perde a conversa: ela continua em Conversas como não lida. A aba Conversa do card também fica destacada quando tem mensagem nova' },
+      { type: 'feat', description: 'Lembretes no card: no botão de nota adesiva do cabeçalho do card, anote algo para lembrar ("cobrar o retorno do cliente"), com ou sem hora (daqui 1 hora, hoje às 17h, amanhã às 9h ou escolher); com o card aberto, eles ficam como notas adesivas do lado esquerdo, fora do card, sobre um fundo escuro desfocado (em telas estreitas, logo abaixo do cabeçalho), e somem ao marcar "Feito"' },
+      { type: 'feat', description: 'Na hora marcada, o git-calm avisa na tela (e com notificação do sistema, se a aba estiver em segundo plano e as notificações liberadas), com atalhos para abrir o card, adiar ou concluir' },
+      { type: 'feat', description: 'No quadro, ao lado da última atualização, o card com lembrete ganha um selo amarelo com a nota adesiva e o número de lembretes (vermelho e piscando quando a hora já passou) e o fixado um selo laranja com alfinete e contorno laranja; abaixo do título aparece o texto do lembrete com a hora' },
       { type: 'feat', description: 'Conversas: botão no canto inferior direito, ao lado de quem está online, com as conversas dos cards dos últimos 30 dias ("Minhas" ou de toda a "Equipe") e quantas não foram lidas; um clique abre o card direto na conversa' },
       { type: 'fix', description: '"Abrir e responder" no aviso agora abre o card já na aba Conversa (abria na aba de informações)' },
     ],

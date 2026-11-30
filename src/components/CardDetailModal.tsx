@@ -21,6 +21,9 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { getLabelStyle } from '../utils/labelColors';
 import { CardViewersNotice } from './CardViewers';
+import { CardReminderButton, CardReminderNotes } from './CardReminders';
+import { refreshReminderCard, useHasCardReminders } from '../utils/reminders';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { presenceCardKey, setPresenceEditing } from '../services/presence';
 import { CardChatPanel } from './CardChatPanel';
 import { consumeChatTabRequest, isUnread, listCardMessages, onChatReadChange } from '../services/cardChat';
@@ -127,6 +130,12 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [chatCount, setChatCount] = useState<number | null>(null);
   // tem mensagem de outra pessoa que ainda não vi
   const [chatUnread, setChatUnread] = useState(false);
+  // formulário de novo lembrete aberto
+  const [addingReminder, setAddingReminder] = useState(false);
+  // com lembrete, as notas ficam numa coluna à esquerda, fora do card (telas largas)
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const hasNotes = useHasCardReminders(card) || addingReminder;
+  const sideNotes = wide && hasNotes;
   // Descrição depois de mudar etapas pela aba Etapas (a do quadro só atualiza no próximo carregamento)
   const [stepsBody, setStepsBody] = useState<{ key: string; body: string } | null>(null);
   // Cards já vinculados (não sugerir de novo) e recarga da seção depois de vincular um sugerido
@@ -453,6 +462,8 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
       setShowAssigneeInput(false);
       setActiveTab('description');
       setActiveSidebarTab(toChat ? 'conversa' : 'info');
+      setAddingReminder(false);
+      refreshReminderCard(card);
       setBranches([]);
       setCommits([]);
       setPullRequests([]);
@@ -715,9 +726,19 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const daysUntilDue = card.dueDate ? getDaysUntilDue(card.dueDate) : null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center gap-4 z-50 p-4" onClick={onClose}>
+      {/* Meus lembretes: notas adesivas coladas do lado de fora do card */}
+      {sideNotes && (
+        <CardReminderNotes
+          card={card}
+          adding={addingReminder}
+          onAddingChange={setAddingReminder}
+          variant="lado"
+          className="w-60 shrink-0 self-start mt-[8vh] max-h-[84vh] overflow-y-auto p-3"
+        />
+      )}
       <div
-        className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-[85vw] h-[92vh] flex flex-col"
+        className={`bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-[85vw] ${sideNotes ? 'max-w-[min(85vw,calc(100vw-18rem))]' : ''} h-[92vh] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Trilha de navegação entre cards (quando aberto a partir de link em outro card) */}
@@ -772,6 +793,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <CardReminderButton card={card} onClick={() => setAddingReminder(true)} />
             <button
               onClick={() => requestNewNote({ titulo: `#${card.number} ${card.title}`, conteudo: card.url, rotulo: 'Card' })}
               className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
@@ -807,6 +829,17 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
 
         {/* Quem mais está com este card aberto, e se está editando */}
         <CardViewersNotice repo={card.repo} number={card.number} className="px-6 pt-2 shrink-0" />
+
+        {/* Telas estreitas: os lembretes ficam dentro do card, abaixo do cabeçalho */}
+        {!wide && (
+          <CardReminderNotes
+            card={card}
+            adding={addingReminder}
+            onAddingChange={setAddingReminder}
+            variant="dentro"
+            className="px-6 pt-2 shrink-0"
+          />
+        )}
 
         {/* Layout principal */}
         <div className="flex flex-1 overflow-hidden">

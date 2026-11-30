@@ -1,7 +1,10 @@
 import React from 'react';
 import { CardViewersBadge } from './CardViewers';
+import { CardReminderStrip, CardRemindersBadge } from './CardReminders';
+import { usePinnedCards } from '../utils/pinnedCards';
+import { sameIssue } from '../utils/cardHistory';
 import type { ProjectCard as ProjectCardType } from '../types';
-import { Clock, AlertCircle, XCircle, AlertTriangle, Wrench, Sparkles, MapPin, Calendar, UserX, GitFork, Ban, ListChecks } from 'lucide-react';
+import { Pin, Clock, AlertCircle, XCircle, AlertTriangle, Wrench, Sparkles, MapPin, Calendar, UserX, GitFork, Ban, ListChecks } from 'lucide-react';
 import { countTasks } from '../utils/taskProgress';
 import { convertGithubEmojis } from '../utils/emojiConverter';
 import { getLabelStyle } from '../utils/labelColors';
@@ -246,6 +249,9 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
   const avatarStep = listLayout ? avatarPx + 2 : avatarPx - 6; // quadrados lado a lado / redondos sobrepostos
   const avatarSpace = avatarPx + (shownAvatars - 1) * avatarStep + (card.assignees.length > maxAvatars ? 24 : 0) + 10;
   const reserveAvatarSpace = { paddingRight: avatarSpace };
+  // fixado por mim: selo no cabeçalho e contorno laranja no cartão
+  const pinned = usePinnedCards().some(p => sameIssue(p, card));
+
   const avatarPosition = `absolute right-3 ${compactView ? 'bottom-2' : listLayout ? 'bottom-2.5' : 'bottom-3'}`;
 
   // Calcular opacidade baseado no aging (sem mudar cor de fundo)
@@ -284,7 +290,7 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
           ? `border-0 border-b border-gray-200 dark:border-gray-700 px-3 py-2.5 ${hasNoAssignees
               ? 'bg-red-50 dark:bg-red-500/[0.07] hover:bg-red-100/70 dark:hover:bg-red-500/[0.12]'
               : 'bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`
-          : `bg-white dark:bg-gray-800 rounded-lg p-3 border shadow-sm dark:shadow-none hover:shadow-md ${hasNoAssignees
+          : `bg-white dark:bg-gray-800 rounded-lg p-3 border shadow-sm dark:shadow-none hover:shadow-md ${pinned ? 'ring-2 ring-orange-400/80 dark:ring-orange-500/70' : ''} ${hasNoAssignees
               ? 'border-dashed border-red-400/80 dark:border-red-500/60'
               : 'border-transparent dark:border-gray-700 dark:hover:border-gray-600'}`}
         ${animationClass || ''}
@@ -351,6 +357,18 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
             )}
           </div>
 
+          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Meus lembretes e card fixado: selos de cor sólida, para achar passando o olho */}
+          <CardRemindersBadge repo={card.repo} number={card.number} />
+          {pinned && (
+            <span
+              title="Card fixado (barra do canto inferior esquerdo)"
+              className="flex items-center justify-center w-5 h-5 rounded-md bg-orange-500 text-white shadow-sm"
+            >
+              <Pin size={12} className="fill-white" />
+            </span>
+          )}
+
           {/* Aging indicator (apenas ícone + texto colorido) */}
           {isOld && (
             <div className={`flex items-center gap-0.5 ${agingColor}`} title={`Última atualização: ${formatRelativeDate(card.updatedAt)} atrás`}>
@@ -368,6 +386,7 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
               {formatRelativeDate(card.updatedAt)}
             </span>
           )}
+          </div>
         </div>
 
         {/* Título */}
@@ -375,6 +394,8 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
           <h4 className="text-sm font-normal text-gray-900 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug mb-1.5 line-clamp-3" title={displayTitle !== card.title ? card.title : undefined}>
             {displayTitle}
           </h4>
+          {/* Meus lembretes neste card, como nota adesiva */}
+          {!compactView && !listLayout && <CardReminderStrip repo={card.repo} number={card.number} />}
           {/* Vínculos e progresso: linha própria, para não apertar o cabeçalho (cidade, tipo) */}
           {(card.relations || tasks) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1.5">
