@@ -43,7 +43,8 @@ create table if not exists public.gitcalm_card_chat (
   autor_nome text not null default '',
   autor_avatar text not null default '',
   texto text not null check (char_length(texto) between 1 and 4000),
-  -- logins mencionados com @, para avisar quem precisa responder
+  -- logins de quem recebe aviso da mensagem: os ligados ao card (abriu, responsáveis, comentou,
+  -- já falou na conversa) e os mencionados com @
   mencoes text[] not null default '{}',
   criado_em timestamptz not null default now()
 );

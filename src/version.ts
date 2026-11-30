@@ -1,4 +1,4 @@
-export const CURRENT_VERSION = '0.1.12';
+export const CURRENT_VERSION = '0.1.13';
 export const VERSION_STORAGE_KEY = 'app_last_seen_version';
 
 export interface Change {
@@ -14,6 +14,17 @@ export interface VersionEntry {
 }
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: '0.1.13',
+    date: '2026-11-30',
+    label: '',
+    changes: [
+      { type: 'improvement', description: 'Conversa no card avisa quem está ligado ao card (quem abriu a issue, os responsáveis, quem comentou e quem já falou na conversa), sem precisar de @; o @ fica para chamar quem não está no card. Embaixo da caixa de mensagem aparece quem vai ser avisado' },
+      { type: 'improvement', description: 'Os avisos da conversa vêm um por card, com quantas mensagens chegaram, e dispensar o aviso não perde a conversa: ela continua em Conversas como não lida. A aba Conversa do card também fica destacada quando tem mensagem nova' },
+      { type: 'feat', description: 'Conversas: botão no canto inferior direito, ao lado de quem está online, com as conversas dos cards dos últimos 30 dias ("Minhas" ou de toda a "Equipe") e quantas não foram lidas; um clique abre o card direto na conversa' },
+      { type: 'fix', description: '"Abrir e responder" no aviso agora abre o card já na aba Conversa (abria na aba de informações)' },
+    ],
+  },
   {
     version: '0.1.12',
     date: '2026-11-27',

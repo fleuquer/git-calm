@@ -8,6 +8,7 @@ import { useDaily } from './hooks/useDaily';
 import type { DailyState } from './services/daily';
 import { DailyBanner } from './components/DailyBanner';
 import { ChatMentionToasts } from './components/ChatMentionToasts';
+import { ChatInbox } from './components/ChatInbox';
 import { requestChatTab, type ChatMessage } from './services/cardChat';
 import { presenceCardKey } from './services/presence';
 import { LoginForm } from './components/LoginForm';
@@ -1087,7 +1088,7 @@ function App() {
     { seguindo: daily.following ? daily.other?.lider.login : undefined, conduzindo: daily.leading },
   );
 
-  // Aviso de menção na conversa: abre o card direto na aba Conversa
+  // Aviso ou lista de conversas: abre o card direto na aba Conversa
   const openChatMention = (m: ChatMessage) => {
     requestChatTab(m.card_key);
     handleOpenFromHistory({ number: m.card_numero, repo: m.card_repo || undefined, url: `https://github.com/${org}/${m.card_repo}/issues/${m.card_numero}` });
@@ -1486,16 +1487,19 @@ function App() {
         )}
       </main>
 
-      {/* Quem da organização está com o git-calm aberto (canto inferior direito) */}
-      <OnlinePeople
-        people={presence.people}
-        status={presence.status}
-        myLogin={user?.login}
-        onPick={login => { setMainView('board'); if (activeAssigneeFilter !== login) handleToggleAssigneeFilter(login); }}
-        onStartDaily={orgEventsOn && !daily.leading && !daily.other ? daily.start : undefined}
-      />
+      {/* Canto inferior direito: conversas dos cards e quem da organização está com o git-calm aberto */}
+      <div className="fixed z-[45] right-4 bottom-12 flex items-end gap-2">
+        <ChatInbox token={token} org={org} myLogin={user?.login} enabled={orgEventsOn} onOpen={openChatMention} />
+        <OnlinePeople
+          people={presence.people}
+          status={presence.status}
+          myLogin={user?.login}
+          onPick={login => { setMainView('board'); if (activeAssigneeFilter !== login) handleToggleAssigneeFilter(login); }}
+          onStartDaily={orgEventsOn && !daily.leading && !daily.other ? daily.start : undefined}
+        />
+      </div>
 
-      {/* Menções a mim na conversa dos cards */}
+      {/* Avisos da conversa dos cards (menções e cards em que estou) */}
       <ChatMentionToasts
         token={token}
         org={org}

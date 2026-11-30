@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MessagesSquare, Send, Trash2 } from 'lucide-react';
 import {
   CHAT_RETENTION_DAYS,
+  chatRecipients,
   deleteCardMessage,
   listCardMessages,
+  markCardRead,
   postCardMessage,
   type ChatAuthor,
   type ChatMessage,
@@ -18,6 +20,8 @@ interface Props {
   card: { number: number; repo?: string; title: string };
   me: ChatAuthor;
   mentionUsers: MentionUser[];
+  /** Quem está ligado ao card (abriu, é responsável, comentou): recebe aviso de toda mensagem */
+  participantes: string[];
   onMentionActivate?: () => void;
   /** Quantas mensagens a conversa tem (para o número na aba) */
   onCount?: (n: number) => void;
@@ -56,7 +60,7 @@ function errorText(e: unknown): string {
  * Aba "Conversa" do card: mensagens da equipe sobre o card, guardadas no git-calm por 30 dias e
  * que não vão para o GitHub. Mencionar alguém com @ avisa a pessoa na tela dela.
  */
-export function CardChatPanel({ token, org, card, me, mentionUsers, onMentionActivate, onCount }: Props) {
+export function CardChatPanel({ token, org, card, me, mentionUsers, participantes, onMentionActivate, onCount }: Props) {
   const cardKey = presenceCardKey(card.repo, card.number);
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   const [erro, setErro] = useState('');
@@ -84,6 +88,22 @@ export function CardChatPanel({ token, org, card, me, mentionUsers, onMentionAct
 
   useEffect(() => { if (messages) onCount?.(messages.length); }, [messages, onCount]);
 
+  // com a conversa na tela, o que chegou está lido
+  const lastAt = messages?.length ? messages[messages.length - 1].criado_em : '';
+  useEffect(() => {
+    if (lastAt && me.login) markCardRead(org, me.login, cardKey, lastAt);
+  }, [lastAt, org, me.login, cardKey]);
+
+  // quem recebe aviso de cada mensagem: os ligados ao card e quem já falou na conversa
+  const avisados = useMemo(
+    () => chatRecipients('', me.login, [...participantes, ...(messages ?? []).map(m => m.autor)]),
+    [participantes, messages, me.login],
+  );
+  const nomeDe = (login: string) => {
+    const msg = messages?.find(m => m.autor.toLowerCase() === login);
+    return msg?.autor_nome || login;
+  };
+
   // sempre na mensagem mais recente
   useEffect(() => {
     const el = listRef.current;
@@ -102,7 +122,7 @@ export function CardChatPanel({ token, org, card, me, mentionUsers, onMentionAct
     if (!t || sending) return;
     setSending(true);
     try {
-      const msg = await postCardMessage(token, org, card, me, t);
+      const msg = await postCardMessage(token, org, card, me, t, avisados);
       setMessages(prev => [...(prev ?? []), msg]);
       setTexto('');
       setErro('');
@@ -134,7 +154,7 @@ export function CardChatPanel({ token, org, card, me, mentionUsers, onMentionAct
           <div className="text-center px-4 py-8 text-gray-400 dark:text-gray-500">
             <MessagesSquare size={28} className="mx-auto mb-2 opacity-60" />
             <p className="text-xs">
-              Converse com a equipe sobre este card sem comentar no GitHub. Use @ para chamar alguém: a pessoa recebe o aviso na tela.
+              Converse com a equipe sobre este card sem comentar no GitHub. Quem está no card recebe o aviso na tela; use @ para chamar mais alguém.
             </p>
           </div>
         )}
@@ -194,6 +214,14 @@ export function CardChatPanel({ token, org, card, me, mentionUsers, onMentionAct
             {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
           </button>
         </div>
+        <p
+          className="text-[10px] text-gray-500 dark:text-gray-400 truncate"
+          title={avisados.length ? `Recebem aviso: ${avisados.map(nomeDe).join(', ')}` : undefined}
+        >
+          {avisados.length
+            ? <>Avisa {avisados.length === 1 ? nomeDe(avisados[0]) : `${avisados.length} pessoas do card`} e quem você mencionar com @</>
+            : <>Ninguém mais está ligado a este card: use @ para chamar alguém</>}
+        </p>
         <p className="text-[10px] text-gray-400 dark:text-gray-500">
           Fica no git-calm por {CHAT_RETENTION_DAYS} dias e não vai para o GitHub. Só quem é da organização vê.
         </p>

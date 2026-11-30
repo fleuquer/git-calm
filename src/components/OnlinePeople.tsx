@@ -59,8 +59,8 @@ export function OnlinePeople({ people, status, myLogin, onPick, onStartDaily }: 
   const ativos = others.filter(p => !p.ausente).length;
 
   return (
-    // canto inferior direito, acima do rodapé (como os chats do Facebook); os avisos do canto ficam por cima
-    <div className="fixed z-[45] right-4 bottom-12" ref={ref}>
+    // fica no canto inferior direito (posição dada pelo App, junto com as conversas)
+    <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(v => !v)}
         title={status === 'erro'

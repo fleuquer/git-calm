@@ -23,7 +23,7 @@ import { getLabelStyle } from '../utils/labelColors';
 import { CardViewersNotice } from './CardViewers';
 import { presenceCardKey, setPresenceEditing } from '../services/presence';
 import { CardChatPanel } from './CardChatPanel';
-import { consumeChatTabRequest, listCardMessages } from '../services/cardChat';
+import { consumeChatTabRequest, isUnread, listCardMessages, onChatReadChange } from '../services/cardChat';
 import { onOrgEvent } from '../services/orgEvents';
 
 interface Props {
@@ -48,6 +48,7 @@ interface Props {
 
 interface IssueDetail {
   body: string;
+  author?: string;
   comments: Array<{
     id: string;
     author: string;
@@ -124,6 +125,8 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [activeSidebarTab, setActiveSidebarTab] = useState<'info' | 'branches' | 'etapas' | 'conversa'>('info');
   // Mensagens na conversa do card (aba Conversa); null = ainda não sabe ou indisponível
   const [chatCount, setChatCount] = useState<number | null>(null);
+  // tem mensagem de outra pessoa que ainda não vi
+  const [chatUnread, setChatUnread] = useState(false);
   // Descrição depois de mudar etapas pela aba Etapas (a do quadro só atualiza no próximo carregamento)
   const [stepsBody, setStepsBody] = useState<{ key: string; body: string } | null>(null);
   // Cards já vinculados (não sugerir de novo) e recarga da seção depois de vincular um sugerido
@@ -159,6 +162,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
     }
     return Array.from(seen.values()).sort((a, b) => b.count - a.count);
   }, [details?.comments, details?.events]);
+
+  // Quem está ligado ao card e recebe aviso da conversa: quem abriu, responsáveis e quem comentou
+  const chatParticipants = useMemo(() => [
+    ...(details?.author ? [details.author] : []),
+    ...(assigneesOverride ?? card?.assignees ?? []).map(a => a.login),
+    ...(details?.comments ?? []).map(c => c.author).filter(a => a && a !== 'unknown'),
+  ], [details, assigneesOverride, card]);
 
   // ── Autocomplete de menções (@) no comentário — issue #8 ──
   // Ordem: pessoas do card (responsáveis e participantes) → pessoas do board → membros da org
@@ -409,18 +419,25 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   useEffect(() => {
     if (!isOpen || !card || !token || !org) return;
     let alive = true;
-    listCardMessages(token, org, card).then(l => { if (alive) setChatCount(l.length); }).catch(() => { if (alive) setChatCount(null); });
+    const login = currentUser?.login ?? '';
+    listCardMessages(token, org, card)
+      .then(l => { if (alive) { setChatCount(l.length); setChatUnread(!!login && l.some(m => isUnread(org, login, m))); } })
+      .catch(() => { if (alive) setChatCount(null); });
     const off = onOrgEvent(e => {
-      if (e.tipo === 'chat' && e.msg.card_key === chatCardKey) setChatCount(n => (n ?? 0) + 1);
-      else if (e.tipo === 'chat-apagada' && e.cardKey === chatCardKey) setChatCount(n => Math.max(0, (n ?? 1) - 1));
+      if (e.tipo === 'chat' && e.msg.card_key === chatCardKey) {
+        setChatCount(n => (n ?? 0) + 1);
+        if (login && isUnread(org, login, e.msg)) setChatUnread(true);
+      } else if (e.tipo === 'chat-apagada' && e.cardKey === chatCardKey) setChatCount(n => Math.max(0, (n ?? 1) - 1));
     });
-    return () => { alive = false; off(); setChatCount(null); };
+    // a conversa deste card foi aberta: lida
+    const offRead = onChatReadChange(() => setChatUnread(false));
+    return () => { alive = false; off(); offRead(); setChatCount(null); setChatUnread(false); };
   }, [isOpen, chatCardKey, token, org]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (isOpen && card) {
-      // aberto pelo aviso de menção: começa na conversa
-      if (consumeChatTabRequest(presenceCardKey(card.repo, card.number))) setActiveSidebarTab('conversa');
+      // aberto pelo aviso ou pela lista de conversas: começa na conversa
+      const toChat = consumeChatTabRequest(presenceCardKey(card.repo, card.number));
       loadDetails();
       loadBranchesAndCommits();
       loadLinksData();
@@ -435,7 +452,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
       setAssigneesOverride(null);
       setShowAssigneeInput(false);
       setActiveTab('description');
-      setActiveSidebarTab('info');
+      setActiveSidebarTab(toChat ? 'conversa' : 'info');
       setBranches([]);
       setCommits([]);
       setPullRequests([]);
@@ -1677,7 +1694,11 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
               >
                 <MessagesSquare size={14} className="inline mr-1" />
                 Conversa
-                {!!chatCount && <span className="ml-1 tabular-nums text-[10px] text-gray-400">{chatCount}</span>}
+                {!!chatCount && (
+                  <span className={`ml-1 tabular-nums text-[10px] ${chatUnread && activeSidebarTab !== 'conversa' ? 'px-1 rounded-full bg-amber-500 text-white font-semibold' : 'text-gray-400'}`}>
+                    {chatCount}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1693,6 +1714,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                   avatar: currentUser?.avatarUrl ?? '',
                 }}
                 mentionUsers={mentionUsers}
+                participantes={chatParticipants}
                 onMentionActivate={loadMembersOnce}
                 onCount={setChatCount}
               />

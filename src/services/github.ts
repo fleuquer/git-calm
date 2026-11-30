@@ -987,6 +987,9 @@ export class GitHubService {
           repository(owner: $owner, name: $repo) {
             issue(number: $number) {
               bodyHTML
+              author {
+                login
+              }
               comments(last: 100) {
                 nodes {
                   id
@@ -1184,6 +1187,8 @@ export class GitHubService {
 
       return {
         body: issue.bodyHTML || '',
+        // quem abriu a issue (para avisar da conversa no card)
+        author: (issue.author?.login as string | undefined) ?? '',
         comments,
         events,
       };
