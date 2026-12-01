@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ClipboardCheck, Copy, Crop, GitBranch, Globe, Loader2, Maximize2, NotebookPen, ScanText, Wrench, X } from 'lucide-react';
+import { Check, ClipboardCheck, Copy, MessageSquareQuote, Crop, GitBranch, Globe, Loader2, Maximize2, NotebookPen, ScanText, Wrench, X } from 'lucide-react';
 import { requestNewNote } from '../services/noteDraft';
+import { canQuoteInComment, quoteInComment } from '../services/commentQuote';
 import { useDevToolsBridge } from '../hooks/useDevToolsBridge';
 import { attachDevToolsFrame, callDevTools, detachDevToolsFrame, getDevToolsBridgeState, startDevToolsBridge } from '../services/devtoolsBridge';
 import { DEVTOOLS_URL } from '../services/devtoolsConfig';
@@ -561,7 +562,17 @@ export function SelectionTools({ onRefSearch }: { onRefSearch?: (query: string) 
       className="fixed z-[450] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl text-xs"
     >
       {/* Ações práticas */}
-      <div className="flex items-center gap-1 px-1.5 pt-1.5">
+      <div className="flex flex-wrap items-center gap-1 px-1.5 pt-1.5">
+        {canQuoteInComment() && (
+          <button
+            onClick={() => { const text = anchor.text; close(); window.getSelection()?.removeAllRanges(); quoteInComment(text); }}
+            title="Coloca o trecho como citação no comentário que você está escrevendo (abre o editor, se precisar)"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50"
+          >
+            <MessageSquareQuote size={13} />
+            Citar no comentário
+          </button>
+        )}
         <button
           onClick={() => {
             navigator.clipboard.writeText(anchor.text).then(() => {

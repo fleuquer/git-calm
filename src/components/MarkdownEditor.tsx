@@ -46,6 +46,8 @@ interface Props extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
   /** Classes do textarea */
   inputClassName?: string;
+  /** Classes da barra de formatação (ex.: presa no topo ao rolar) */
+  toolbarClassName?: string;
   /** Algo por cima do textarea (ex.: a lista do @), posicionado em relação a ele */
   children?: React.ReactNode;
   className?: string;
@@ -57,7 +59,7 @@ interface Props extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 
  * continua a lista ao dar Enter.
  */
 export function MarkdownEditor({
-  value, onValueChange, toolbar = 'sempre', minRows = 3, textareaRef, inputClassName = '', children, className = '',
+  value, onValueChange, toolbar = 'sempre', minRows = 3, textareaRef, inputClassName = '', toolbarClassName = '', children, className = '',
   onKeyDown, ...rest
 }: Props) {
   const own = useRef<HTMLTextAreaElement | null>(null);
@@ -108,7 +110,7 @@ export function MarkdownEditor({
   return (
     <div className={`group/md ${className}`}>
       {bar && (
-        <div className={toolbar === 'ao-focar' ? 'hidden group-focus-within/md:block' : ''}>{bar}</div>
+        <div className={`${toolbar === 'ao-focar' ? 'hidden group-focus-within/md:block' : ''} ${toolbarClassName}`}>{bar}</div>
       )}
       <div className="relative">
         <textarea

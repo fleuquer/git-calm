@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsRight, Info, Network, Search, ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Code2 } from 'lucide-react';
+import { ChevronsRight, EyeOff, MessageSquarePlus, Rows2, ScrollText, Info, Network, Search, ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Code2 } from 'lucide-react';
 import { togglePin, usePinnedCards } from '../utils/pinnedCards';
 import { sameIssue } from '../utils/cardHistory';
 import { requestNewNote } from '../services/noteDraft';
 import { CardRelations } from './CardRelations';
 import { RelatedSuggestions } from './RelatedSuggestions';
 import { CardStepsPanel } from './CardStepsPanel';
+import { setCommentQuoteHandler, toQuote } from '../services/commentQuote';
 import { CardSearchPanel } from './CardSearchPanel';
 import { CardSidebarRail, type RailItem } from './CardSidebarRail';
 import { MarkdownEditor } from './MarkdownEditor';
@@ -55,6 +56,8 @@ interface Props {
 
 type SidebarTab = 'info' | 'vinculos' | 'buscar' | 'branches' | 'etapas' | 'conversa';
 const SIDEBAR_COLLAPSED_KEY = 'gitcalm_card_sidebar_collapsed';
+type ReadingMode = 'separado' | 'junto';
+const READING_MODE_KEY = 'gitcalm_card_leitura';
 const SIDEBAR_TITLES: Record<SidebarTab, string> = {
   info: 'Informações', vinculos: 'Vínculos', buscar: 'Buscar card', branches: 'Código', etapas: 'Etapas', conversa: 'Conversa',
 };
@@ -127,6 +130,15 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [details, setDetails] = useState<IssueDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'description' | 'timeline'>('description');
+  // Descrição e comentários em abas separadas ou juntos numa rolagem só (preferência salva)
+  const [readingMode, setReadingMode] = useState<ReadingMode>(() => { try { return localStorage.getItem(READING_MODE_KEY) === 'junto' ? 'junto' : 'separado'; } catch { return 'separado'; } });
+  const changeReadingMode = (m: ReadingMode) => {
+    setReadingMode(m);
+    try { localStorage.setItem(READING_MODE_KEY, m); } catch { /* ignora */ }
+  };
+  const together = readingMode === 'junto';
+  // Editor em tela cheia: descrição e comentários num painel flutuante, para consultar rápido
+  const [floatingReading, setFloatingReading] = useState(false);
   const [newComment, setNewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showAssigneeInput, setShowAssigneeInput] = useState(false);
@@ -141,11 +153,6 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const collapseSidebar = (v: boolean) => {
     setSidebarCollapsed(v);
     try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, v ? '1' : '0'); } catch { /* ignora */ }
-  };
-  const selectSidebarTab = (tab: SidebarTab) => {
-    if (tab === activeSidebarTab && !sidebarCollapsed) { collapseSidebar(true); return; }
-    setActiveSidebarTab(tab);
-    if (sidebarCollapsed) collapseSidebar(false);
   };
   // Busca de cards: o texto fica ao abrir um resultado e voltar
   const [cardSearch, setCardSearch] = useState('');
@@ -361,6 +368,65 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [availableTemplates, setAvailableTemplates] = useState<CommentTemplate[]>([]);
   const [showTemplateForm, setShowTemplateForm] = useState(true); // Controla visibilidade do formulário
 
+  // Escrevendo um comentário em tela larga: leitura (descrição e comentários) à esquerda e o editor à direita
+  const splitWide = useMediaQuery('(min-width: 1100px)');
+  const split = splitWide && showCommentEditor && !commentEditorExpanded;
+  // Escrevendo, o painel da direita sai da frente (sem mudar a preferência salva); o trilho abre de novo
+  const [writingPanel, setWritingPanel] = useState(false);
+  const panelHidden = sidebarCollapsed || (split && !writingPanel);
+  const hidePanel = () => (split ? setWritingPanel(false) : collapseSidebar(true));
+  const selectSidebarTab = (tab: SidebarTab) => {
+    if (tab === activeSidebarTab && !panelHidden) { hidePanel(); return; }
+    setActiveSidebarTab(tab);
+    if (split) setWritingPanel(true);
+    if (sidebarCollapsed) collapseSidebar(false);
+  };
+
+  /** Abre o editor de comentário no modelo livre */
+  const openCommentEditor = () => {
+    setShowCommentEditor(true);
+    setWritingPanel(false);
+    setSelectedTemplate(availableTemplates.find(t => t.id === 'free-default') || availableTemplates[0] || null);
+  };
+
+  /**
+   * Coloca um texto no comentário, onde está o cursor (abre o editor, se ainda não estiver aberto).
+   * block: em linhas próprias (citação de um trecho), com uma linha em branco antes e depois.
+   */
+  const citeInComment = (text: string, block = false) => {
+    setActiveTab('timeline');
+    setShowPreview(false);
+    if (!showCommentEditor) openCommentEditor();
+    const ta = textareaRef.current;
+    const at = ta && ta.isConnected ? ta.selectionEnd : newComment.length;
+    const before = newComment.slice(0, at);
+    const after = newComment.slice(at);
+    let pre: string, post: string;
+    if (block) {
+      pre = !before ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+      post = after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+    } else {
+      pre = before && !/\s$/.test(before) ? ' ' : '';
+      post = after && /^\S/.test(after) ? ' ' : '';
+    }
+    const next = `${before}${pre}${text}${post}${after}`;
+    setNewComment(next);
+    const caret = before.length + pre.length + text.length + post.length;
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
+  // "Citar no comentário" na caixinha do texto selecionado vale enquanto o card está aberto
+  const citeRef = useRef(citeInComment);
+  useEffect(() => { citeRef.current = citeInComment; });
+  useEffect(() => {
+    if (!isOpen) return;
+    return setCommentQuoteHandler(text => citeRef.current(toQuote(text), true));
+  }, [isOpen]);
+
   // Conversa do card: quantas mensagens tem (para a aba) e abrir direto nela quando pedido
   const chatCardKey = card ? presenceCardKey(card.repo, card.number) : '';
   useEffect(() => {
@@ -504,31 +570,6 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const cardKey = `${card.repo ?? ''}#${card.number}`;
   const currentBody = stepsBody?.key === cardKey ? stepsBody.body : card.body;
   const stepsTasks = countTasks(currentBody);
-
-  /** Coloca um texto no comentário, onde está o cursor (abre o editor, se ainda não estiver aberto) */
-  const citeInComment = (text: string) => {
-    setActiveTab('timeline');
-    setShowPreview(false);
-    if (!showCommentEditor) {
-      setShowCommentEditor(true);
-      setSelectedTemplate(availableTemplates.find(t => t.id === 'free-default') || availableTemplates[0] || null);
-    }
-    const ta = textareaRef.current;
-    const at = ta && ta.isConnected ? ta.selectionEnd : newComment.length;
-    const before = newComment.slice(0, at);
-    const after = newComment.slice(at);
-    const pre = before && !/\s$/.test(before) ? ' ' : '';
-    const post = after && /^\S/.test(after) ? ' ' : '';
-    const next = `${before}${pre}${text}${post}${after}`;
-    setNewComment(next);
-    const caret = before.length + pre.length + text.length + post.length;
-    requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(caret, caret);
-    });
-  };
 
   const rel = card.relations;
   const vinculosCount = linkedLoaded
@@ -707,209 +748,12 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
 
   const daysUntilDue = card.dueDate ? getDaysUntilDue(card.dueDate) : null;
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center gap-4 z-50 p-4" onClick={onClose}>
-      {/* Meus lembretes: notas adesivas coladas do lado de fora do card */}
-      {sideNotes && (
-        <CardReminderNotes
-          card={card}
-          adding={addingReminder}
-          onAddingChange={setAddingReminder}
-          variant="lado"
-          className="w-60 shrink-0 self-start mt-[8vh] max-h-[84vh] overflow-y-auto p-3"
-        />
-      )}
-      <div
-        className={`bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-[85vw] ${sideNotes ? 'max-w-[min(85vw,calc(100vw-18rem))]' : ''} h-[92vh] flex flex-col`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Trilha de navegação entre cards (quando aberto a partir de link em outro card) */}
-        {onNavigateTrail && (
-          <CardTrail trail={trail} current={card} onNavigate={onNavigateTrail} opening={openingIssueLink} />
-        )}
-
-        {/* Header Compacto */}
-        <div className="flex items-center justify-between px-6 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
-            <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 shrink-0">
-              #{card.number}
-            </span>
-            {card.repo && (
-              <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 shrink-0">
-                {card.repo}
-              </span>
-            )}
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">
-              {card.title}
-            </h2>
-
-            {/* Badge de status simples no header */}
-            <span className={`px-2 py-0.5 rounded text-xs font-medium shrink-0 ${
-              card.status === 'Done'
-                ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300'
-                : card.status === 'In Progress'
-                ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300'
-                : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-300'
-            }`}>
-              {card.status}
-            </span>
-            {card.dueDate && (
-              <div className={`flex items-center gap-1 text-xs font-medium shrink-0 ${
-                daysUntilDue !== null && daysUntilDue < 0
-                  ? 'text-red-600 dark:text-red-400'
-                  : daysUntilDue !== null && daysUntilDue <= 3
-                  ? 'text-orange-600 dark:text-orange-400'
-                  : 'text-gray-600 dark:text-gray-400'
-              }`}>
-                <Calendar size={12} />
-                <span>
-                  {daysUntilDue !== null && daysUntilDue < 0
-                    ? `Vencido há ${Math.abs(daysUntilDue)}d`
-                    : daysUntilDue !== null && daysUntilDue <= 3
-                    ? `${daysUntilDue}d`
-                    : new Date(card.dueDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-                  }
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <CardReminderButton card={card} onClick={() => setAddingReminder(true)} />
-            <button
-              onClick={() => requestNewNote({ titulo: `#${card.number} ${card.title}`, conteudo: card.url, rotulo: 'Card' })}
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-              title="Criar nota no devTools a partir deste card"
-            >
-              <NotebookPen size={16} className="text-gray-600 dark:text-gray-400" />
-            </button>
-            <button
-              onClick={() => togglePin(card)}
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-              title={pinned ? 'Desafixar card' : 'Fixar card (fica na barra de fixados)'}
-              aria-pressed={pinned}
-            >
-              <Pin size={16} className={pinned ? 'text-amber-500 fill-amber-500' : 'text-gray-600 dark:text-gray-400'} />
-            </button>
-            <a
-              href={card.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-              title="Abrir no GitHub"
-            >
-              <ExternalLink size={16} className="text-gray-600 dark:text-gray-400" />
-            </a>
-            <button
-              onClick={onClose}
-              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
-            >
-              <X size={16} className="text-gray-600 dark:text-gray-400" />
-            </button>
-          </div>
-        </div>
-
-        {/* Quem mais está com este card aberto, e se está editando */}
-        <CardViewersNotice repo={card.repo} number={card.number} className="px-6 pt-2 shrink-0" />
-
-        {/* Telas estreitas: os lembretes ficam dentro do card, abaixo do cabeçalho */}
-        {!wide && (
-          <CardReminderNotes
-            card={card}
-            adding={addingReminder}
-            onAddingChange={setAddingReminder}
-            variant="dentro"
-            className="px-6 pt-2 shrink-0"
-          />
-        )}
-
-        {/* Layout principal */}
-        <div className="flex flex-1 overflow-hidden">
-          {/* Conteúdo principal */}
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {/* Tabs fixas */}
-            <div className="border-b border-gray-200 dark:border-gray-700 px-6 bg-white dark:bg-gray-800 shrink-0 sticky top-0 z-10">
-              <div className="flex gap-4">
-                <button
-                  onClick={() => setActiveTab('description')}
-                  className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
-                    activeTab === 'description'
-                      ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                      : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                  }`}
-                >
-                  Descrição
-                </button>
-                <button
-                  onClick={() => setActiveTab('timeline')}
-                  className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
-                    activeTab === 'timeline'
-                      ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                      : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                  }`}
-                >
-                  Comentários & Atividade
-                  {details && (details.comments.length + details.events.length) > 0 && (
-                    <span className="ml-1.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-full">
-                      {details.comments.length + details.events.length}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Conteúdo das tabs - rolável */}
-            <div ref={timelineScrollRef} className="flex-1 overflow-y-auto px-6 pb-6">
-              {loading ? (
-                <div className="flex items-center justify-center py-12">
-                  <div className="text-center">
-                    <Clock className="animate-spin text-blue-600 dark:text-blue-400 mx-auto mb-3" size={32} />
-                    <p className="text-gray-600 dark:text-gray-400 text-sm">Carregando detalhes...</p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {activeTab === 'description' && (
-                    <div className="mt-4 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden" style={{ background: 'var(--color-comment-body, white)' }}>
-                      <div className="px-4 py-4">
-                        {details?.body ? (
-                          <MarkdownRenderer
-                            html={details.body}
-                            org={org}
-                            onIssueLinkClick={onOpenIssueLink}
-                            compact
-                            className="text-sm text-gray-700 dark:text-gray-300"
-                          />
-                        ) : (
-                          <p className="text-gray-500 dark:text-gray-400 italic">Sem descrição</p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {activeTab === 'timeline' && (
-                    <div className="space-y-4 relative">
-                      {/* Botão para escrever comentário */}
-                      {!showCommentEditor && timelineFilter !== 'activity' && (
-                        <button
-                          onClick={() => {
-                            setShowCommentEditor(true);
-                            timelineScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                            // Sempre seleciona free-default como padrão (primeiro da lista)
-                            const freeTemplate = availableTemplates.find(t => t.id === 'free-default') || availableTemplates[0] || null;
-                            setSelectedTemplate(freeTemplate);
-                          }}
-                          className="flex items-center gap-2 w-full mt-4 px-4 py-3 rounded-lg border-2 border-dashed border-blue-300 dark:border-blue-600 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:border-blue-400 dark:hover:border-blue-500 transition-all text-sm font-medium"
-                        >
-                          <Plus size={16} />
-                          Escrever um comentário...
-                        </button>
-                      )}
-
-                      {/* Editor de comentário */}
-                      {showCommentEditor && (
+  // Editor de comentário: dentro dos comentários ou, na tela dividida, na coluna da direita
+  const commentEditorEl = (
                         <div className={commentEditorExpanded
                           ? 'fixed inset-0 z-[300] bg-white dark:bg-gray-800 flex flex-col'
+                          : split
+                          ? 'h-full bg-white dark:bg-gray-800 flex flex-col'
                           : 'sticky top-0 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 shadow-lg z-50 max-h-[70vh] flex flex-col'
                         }>
                           {/* Cabeçalho fixo */}
@@ -956,8 +800,22 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                 );
                               })}
                             </div>
+                            {commentEditorExpanded && (
+                              <button
+                                onClick={() => setFloatingReading(v => !v)}
+                                aria-pressed={floatingReading}
+                                className={`ml-auto mr-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                                  floatingReading
+                                    ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
+                                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                                }`}
+                              >
+                                {floatingReading ? <EyeOff size={14} /> : <Eye size={14} />}
+                                {floatingReading ? 'Esconder descrição e comentários' : 'Ver descrição e comentários'}
+                              </button>
+                            )}
                             <button
-                              onClick={() => setCommentEditorExpanded(v => !v)}
+                              onClick={() => { setCommentEditorExpanded(v => !v); setFloatingReading(false); }}
                               className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
                               title={commentEditorExpanded ? 'Recolher editor' : 'Expandir para tela cheia'}
                             >
@@ -1280,9 +1138,9 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                             )}
 
                             {/* Editor principal - sempre visível para permitir edição do markdown gerado */}
-                            <div className="border border-gray-300 dark:border-gray-600 rounded-lg overflow-hidden">
+                            <div className="border border-gray-300 dark:border-gray-600 rounded-lg">
                             {/* Tabs do editor */}
-                            <div className="flex border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
+                            <div className="flex rounded-t-lg border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
                               <button
                                 onClick={() => setShowPreview(false)}
                                 className={`px-4 py-2 text-sm font-medium transition-colors ${
@@ -1306,7 +1164,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                             </div>
 
                             {/* Conteúdo do editor: a caixa cresce com o texto */}
-                            <div className="relative bg-white dark:bg-gray-800">
+                            <div className="relative rounded-b-lg bg-white dark:bg-gray-800">
                               {!showPreview && (
                                 <MarkdownEditor
                                   textareaRef={textareaRef}
@@ -1317,6 +1175,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                   onKeyDown={(e) => { mention.handleKeyDown(e); }}
                                   placeholder="Adicionar um comentário... (suporta Markdown)"
                                   minRows={10}
+                                  toolbarClassName="sticky -top-4 z-10 bg-gray-50 dark:bg-gray-900"
                                   inputClassName={`px-3 py-2 bg-transparent text-gray-900 dark:text-gray-100 text-sm focus:outline-none ${commentEditorExpanded ? 'min-h-[60vh]' : ''}`}
                                 >
                                   {mention.popup}
@@ -1380,7 +1239,43 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                           </div>
                           </div>
                         </div>
-                      )}
+  );
+
+  // Descrição e comentários (no card e, com o editor em tela cheia, no painel flutuante)
+  // all: descrição e comentários juntos, qualquer que seja o modo escolhido (painel flutuante)
+  const renderReading = (all = false) => (
+    <>
+              {loading ? (
+                <div className="flex items-center justify-center py-12">
+                  <div className="text-center">
+                    <Clock className="animate-spin text-blue-600 dark:text-blue-400 mx-auto mb-3" size={32} />
+                    <p className="text-gray-600 dark:text-gray-400 text-sm">Carregando detalhes...</p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {(activeTab === 'description' || together || all) && (
+                    <div className="mt-4 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden" style={{ background: 'var(--color-comment-body, white)' }}>
+                      <div className="px-4 py-4">
+                        {details?.body ? (
+                          <MarkdownRenderer
+                            html={details.body}
+                            org={org}
+                            onIssueLinkClick={onOpenIssueLink}
+                            compact
+                            className="text-sm text-gray-700 dark:text-gray-300"
+                          />
+                        ) : (
+                          <p className="text-gray-500 dark:text-gray-400 italic">Sem descrição</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {(activeTab === 'timeline' || together || all) && (
+                    <div className="space-y-4 relative">
+                      {/* Editor de comentário (na tela dividida, fica na coluna da direita) */}
+                      {showCommentEditor && !split && !commentEditorExpanded && commentEditorEl}
 
                       {/* Barra de filtros compacta */}
                       <div className="flex items-center gap-2 py-1.5 border-b border-gray-100 dark:border-gray-700/60">
@@ -1588,15 +1483,254 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                   )}
                 </>
               )}
+    </>
+  );
+
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center gap-4 z-50 p-4" onClick={onClose}>
+      {/* Meus lembretes: notas adesivas coladas do lado de fora do card */}
+      {sideNotes && (
+        <CardReminderNotes
+          card={card}
+          adding={addingReminder}
+          onAddingChange={setAddingReminder}
+          variant="lado"
+          className="w-60 shrink-0 self-start mt-[8vh] max-h-[84vh] overflow-y-auto p-3"
+        />
+      )}
+      <div
+        className={`bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-[85vw] ${sideNotes ? 'max-w-[min(85vw,calc(100vw-18rem))]' : ''} h-[92vh] flex flex-col`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Trilha de navegação entre cards (quando aberto a partir de link em outro card) */}
+        {onNavigateTrail && (
+          <CardTrail trail={trail} current={card} onNavigate={onNavigateTrail} opening={openingIssueLink} />
+        )}
+
+        {/* Header Compacto */}
+        <div className="flex items-center justify-between px-6 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 shrink-0">
+              #{card.number}
+            </span>
+            {card.repo && (
+              <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 shrink-0">
+                {card.repo}
+              </span>
+            )}
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">
+              {card.title}
+            </h2>
+
+            {/* Badge de status simples no header */}
+            <span className={`px-2 py-0.5 rounded text-xs font-medium shrink-0 ${
+              card.status === 'Done'
+                ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300'
+                : card.status === 'In Progress'
+                ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300'
+                : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-300'
+            }`}>
+              {card.status}
+            </span>
+            {card.dueDate && (
+              <div className={`flex items-center gap-1 text-xs font-medium shrink-0 ${
+                daysUntilDue !== null && daysUntilDue < 0
+                  ? 'text-red-600 dark:text-red-400'
+                  : daysUntilDue !== null && daysUntilDue <= 3
+                  ? 'text-orange-600 dark:text-orange-400'
+                  : 'text-gray-600 dark:text-gray-400'
+              }`}>
+                <Calendar size={12} />
+                <span>
+                  {daysUntilDue !== null && daysUntilDue < 0
+                    ? `Vencido há ${Math.abs(daysUntilDue)}d`
+                    : daysUntilDue !== null && daysUntilDue <= 3
+                    ? `${daysUntilDue}d`
+                    : new Date(card.dueDate).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+                  }
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <CardReminderButton card={card} onClick={() => setAddingReminder(true)} />
+            <button
+              onClick={() => requestNewNote({ titulo: `#${card.number} ${card.title}`, conteudo: card.url, rotulo: 'Card' })}
+              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              title="Criar nota no devTools a partir deste card"
+            >
+              <NotebookPen size={16} className="text-gray-600 dark:text-gray-400" />
+            </button>
+            <button
+              onClick={() => togglePin(card)}
+              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              title={pinned ? 'Desafixar card' : 'Fixar card (fica na barra de fixados)'}
+              aria-pressed={pinned}
+            >
+              <Pin size={16} className={pinned ? 'text-amber-500 fill-amber-500' : 'text-gray-600 dark:text-gray-400'} />
+            </button>
+            <a
+              href={card.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              title="Abrir no GitHub"
+            >
+              <ExternalLink size={16} className="text-gray-600 dark:text-gray-400" />
+            </a>
+            <button
+              onClick={onClose}
+              className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+            >
+              <X size={16} className="text-gray-600 dark:text-gray-400" />
+            </button>
+          </div>
+        </div>
+
+        {/* Quem mais está com este card aberto, e se está editando */}
+        <CardViewersNotice repo={card.repo} number={card.number} className="px-6 pt-2 shrink-0" />
+
+        {/* Telas estreitas: os lembretes ficam dentro do card, abaixo do cabeçalho */}
+        {!wide && (
+          <CardReminderNotes
+            card={card}
+            adding={addingReminder}
+            onAddingChange={setAddingReminder}
+            variant="dentro"
+            className="px-6 pt-2 shrink-0"
+          />
+        )}
+
+        {/* Layout principal */}
+        <div className="flex flex-1 overflow-hidden">
+          {/* Conteúdo principal */}
+          <div className="flex-1 flex flex-col overflow-hidden">
+            {/* Tabs fixas (na tela dividida, a leitura mostra descrição e comentários juntos) */}
+            <div className="border-b border-gray-200 dark:border-gray-700 px-6 bg-white dark:bg-gray-800 shrink-0 sticky top-0 z-10">
+              <div className="flex items-center gap-4">
+                {together ? (
+                  <span className="py-3 text-sm font-medium text-gray-700 dark:text-gray-200">
+                    Descrição e comentários
+                    {details && (details.comments.length + details.events.length) > 0 && (
+                      <span className="ml-1.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-full">
+                        {details.comments.length + details.events.length}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => setActiveTab('description')}
+                      className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
+                        activeTab === 'description'
+                          ? 'border-blue-500 text-blue-600 dark:text-blue-400'
+                          : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                      }`}
+                    >
+                      Descrição
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('timeline')}
+                      className={`py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
+                        activeTab === 'timeline'
+                          ? 'border-blue-500 text-blue-600 dark:text-blue-400'
+                          : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                      }`}
+                    >
+                      Comentários & Atividade
+                      {details && (details.comments.length + details.events.length) > 0 && (
+                        <span className="ml-1.5 text-xs bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-full">
+                          {details.comments.length + details.events.length}
+                        </span>
+                      )}
+                    </button>
+                  </>
+                )}
+
+                <div className="ml-auto flex items-center gap-2">
+                  {/* Abas separadas ou tudo junto */}
+                  <div className="flex rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden" role="group" aria-label="Como ver a descrição e os comentários">
+                    {([
+                      ['separado', Rows2, 'Separado: descrição e comentários em abas'],
+                      ['junto', ScrollText, 'Junto: descrição e comentários numa rolagem só'],
+                    ] as const).map(([m, Icon, label], i) => (
+                      <button
+                        key={m}
+                        onClick={() => changeReadingMode(m)}
+                        title={label}
+                        aria-label={label}
+                        aria-pressed={readingMode === m}
+                        className={`flex items-center gap-1 px-2 py-1 text-xs transition-colors ${i > 0 ? 'border-l border-gray-200 dark:border-gray-700' : ''} ${
+                          readingMode === m
+                            ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100'
+                            : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                        }`}
+                      >
+                        <Icon size={13} />
+                        {m === 'separado' ? 'Separado' : 'Junto'}
+                      </button>
+                    ))}
+                  </div>
+                  {!showCommentEditor && (
+                    <button
+                      onClick={() => {
+                        openCommentEditor();
+                        if (!together) setActiveTab('timeline');
+                        timelineScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium shadow-sm transition-colors"
+                    >
+                      <MessageSquarePlus size={14} />
+                      Comentar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Conteúdo das tabs - rolável */}
+            <div ref={timelineScrollRef} className="flex-1 overflow-y-auto px-6 pb-6">
+              {renderReading()}
             </div>
           </div>
 
+          {/* Editor em tela cheia, com a descrição e os comentários num painel flutuante */}
+          {showCommentEditor && commentEditorExpanded && commentEditorEl}
+          {showCommentEditor && commentEditorExpanded && floatingReading && (
+            <section
+              aria-label="Descrição e comentários"
+              className="fixed z-[310] left-4 top-16 bottom-20 w-[min(600px,46vw)] flex flex-col rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-2xl"
+            >
+              <header className="flex items-center gap-2 px-4 py-2 border-b border-gray-200 dark:border-gray-700 shrink-0">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Descrição e comentários</span>
+                <span className="text-xs text-gray-400 truncate">Selecione um trecho para citar</span>
+                <button
+                  onClick={() => setFloatingReading(false)}
+                  title="Esconder"
+                  className="ml-auto p-1 rounded text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200"
+                >
+                  <X size={15} />
+                </button>
+              </header>
+              <div className="flex-1 overflow-y-auto px-4 pb-4">{renderReading(true)}</div>
+            </section>
+          )}
+
+          {/* Tela dividida: o editor de comentário na coluna da direita */}
+          {split && (
+            <div className="w-1/2 max-w-[760px] min-w-[420px] shrink-0 border-l border-gray-200 dark:border-gray-700 flex flex-col overflow-hidden">
+              {commentEditorEl}
+            </div>
+          )}
+
           {/* Painel da direita (o trilho de ícones fica na borda) */}
-          <div className={`w-80 border-l border-gray-200 dark:border-gray-700 flex-col bg-gray-50 dark:bg-gray-900 ${sidebarCollapsed ? 'hidden' : 'flex'}`}>
+          <div className={`w-80 border-l border-gray-200 dark:border-gray-700 flex-col bg-gray-50 dark:bg-gray-900 ${panelHidden ? 'hidden' : 'flex'}`}>
             <div className="flex items-center gap-2 h-10 px-4 border-b border-gray-200 dark:border-gray-700 shrink-0">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">{SIDEBAR_TITLES[activeSidebarTab]}</h3>
               <button
-                onClick={() => collapseSidebar(true)}
+                onClick={hidePanel}
                 title="Recolher o painel (mais espaço para a descrição e os comentários)"
                 className="ml-auto p-1 rounded text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"
               >
@@ -2182,7 +2316,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
           <CardSidebarRail
             items={sidebarItems}
             active={activeSidebarTab}
-            collapsed={sidebarCollapsed}
+            collapsed={panelHidden}
             onSelect={selectSidebarTab}
           />
         </div>
