@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, User, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Code2 } from 'lucide-react';
+import { ChevronsRight, Info, Network, Search, ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Code2 } from 'lucide-react';
 import { togglePin, usePinnedCards } from '../utils/pinnedCards';
 import { sameIssue } from '../utils/cardHistory';
 import { requestNewNote } from '../services/noteDraft';
 import { CardRelations } from './CardRelations';
 import { RelatedSuggestions } from './RelatedSuggestions';
 import { CardStepsPanel } from './CardStepsPanel';
+import { CardSearchPanel } from './CardSearchPanel';
+import { CardSidebarRail, type RailItem } from './CardSidebarRail';
 import { MarkdownEditor } from './MarkdownEditor';
 import { keysOf } from '../utils/markdownEditing';
 import { countTasks } from '../utils/taskProgress';
@@ -50,6 +52,12 @@ interface Props {
   // Usuário logado (para "atribuir a mim")
   currentUser?: { login: string; avatarUrl?: string; name?: string };
 }
+
+type SidebarTab = 'info' | 'vinculos' | 'buscar' | 'branches' | 'etapas' | 'conversa';
+const SIDEBAR_COLLAPSED_KEY = 'gitcalm_card_sidebar_collapsed';
+const SIDEBAR_TITLES: Record<SidebarTab, string> = {
+  info: 'Informações', vinculos: 'Vínculos', buscar: 'Buscar card', branches: 'Código', etapas: 'Etapas', conversa: 'Conversa',
+};
 
 interface IssueDetail {
   body: string;
@@ -127,7 +135,20 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [showLabelInput, setShowLabelInput] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [showPreview, setShowPreview] = useState(false);
-  const [activeSidebarTab, setActiveSidebarTab] = useState<'info' | 'branches' | 'etapas' | 'conversa'>('info');
+  const [activeSidebarTab, setActiveSidebarTab] = useState<SidebarTab>('info');
+  // Painel da direita recolhido (só o trilho de ícones): fica salvo entre um card e outro
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'; } catch { return false; } });
+  const collapseSidebar = (v: boolean) => {
+    setSidebarCollapsed(v);
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, v ? '1' : '0'); } catch { /* ignora */ }
+  };
+  const selectSidebarTab = (tab: SidebarTab) => {
+    if (tab === activeSidebarTab && !sidebarCollapsed) { collapseSidebar(true); return; }
+    setActiveSidebarTab(tab);
+    if (sidebarCollapsed) collapseSidebar(false);
+  };
+  // Busca de cards: o texto fica ao abrir um resultado e voltar
+  const [cardSearch, setCardSearch] = useState('');
   // Mensagens na conversa do card (aba Conversa); null = ainda não sabe ou indisponível
   const [chatCount, setChatCount] = useState<number | null>(null);
   // tem mensagem de outra pessoa que ainda não vi
@@ -142,6 +163,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [stepsBody, setStepsBody] = useState<{ key: string; body: string } | null>(null);
   // Cards já vinculados (não sugerir de novo) e recarga da seção depois de vincular um sugerido
   const [linkedKeys, setLinkedKeys] = useState<Set<string>>(new Set());
+  const [linkedLoaded, setLinkedLoaded] = useState(false);
   const [relationsVersion, setRelationsVersion] = useState(0);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [commits, setCommits] = useState<CommitInfo[]>([]);
@@ -377,8 +399,11 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
       setAssigneesOverride(null);
       setShowAssigneeInput(false);
       setActiveTab('description');
-      setActiveSidebarTab(toChat ? 'conversa' : 'info');
+      // vindo de um vínculo ou da busca, continua no mesmo painel (para achar o caminho de volta)
+      setActiveSidebarTab(prev => (toChat ? 'conversa' : prev === 'buscar' || prev === 'vinculos' ? prev : 'info'));
+      if (toChat) setSidebarCollapsed(false);
       setAddingReminder(false);
+      setLinkedLoaded(false);
       refreshReminderCard(card);
       setBranches([]);
       setCommits([]);
@@ -479,6 +504,47 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const cardKey = `${card.repo ?? ''}#${card.number}`;
   const currentBody = stepsBody?.key === cardKey ? stepsBody.body : card.body;
   const stepsTasks = countTasks(currentBody);
+
+  /** Coloca um texto no comentário, onde está o cursor (abre o editor, se ainda não estiver aberto) */
+  const citeInComment = (text: string) => {
+    setActiveTab('timeline');
+    setShowPreview(false);
+    if (!showCommentEditor) {
+      setShowCommentEditor(true);
+      setSelectedTemplate(availableTemplates.find(t => t.id === 'free-default') || availableTemplates[0] || null);
+    }
+    const ta = textareaRef.current;
+    const at = ta && ta.isConnected ? ta.selectionEnd : newComment.length;
+    const before = newComment.slice(0, at);
+    const after = newComment.slice(at);
+    const pre = before && !/\s$/.test(before) ? ' ' : '';
+    const post = after && /^\S/.test(after) ? ' ' : '';
+    const next = `${before}${pre}${text}${post}${after}`;
+    setNewComment(next);
+    const caret = before.length + pre.length + text.length + post.length;
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(caret, caret);
+    });
+  };
+
+  const rel = card.relations;
+  const vinculosCount = linkedLoaded
+    ? linkedKeys.size
+    : rel ? (rel.parent ? 1 : 0) + rel.subTotal + rel.blockedBy + rel.blocking : 0;
+  const sidebarItems: RailItem<SidebarTab>[] = [
+    { id: 'info', label: 'Informações', hint: 'Coluna, responsáveis, labels e datas', icon: Info },
+    { id: 'vinculos', label: 'Vínculos', hint: 'Cards vinculados e possivelmente relacionados', icon: Network, badge: vinculosCount || null },
+    { id: 'buscar', label: 'Buscar card', hint: 'Abrir, vincular ou citar outro card', icon: Search },
+    { id: 'branches', label: 'Código', hint: 'Branches, commits e pull requests', icon: Code2, badge: pullRequests.length || null },
+    { id: 'etapas', label: 'Etapas', hint: stepsTasks ? `${stepsTasks.done} de ${stepsTasks.total} feitas` : 'Lista de etapas do card', icon: ListChecks, badge: stepsTasks ? `${stepsTasks.done}/${stepsTasks.total}` : null },
+    {
+      id: 'conversa', label: 'Conversa', hint: 'Conversa da equipe (fica no git-calm, não vai para o GitHub)', icon: MessagesSquare,
+      badge: chatCount || null, alert: chatUnread && activeSidebarTab !== 'conversa',
+    },
+  ];
   const boardCards = (columns ?? []).flatMap(c => c.cards);
 
   const formatDate = (date: string) => {
@@ -1525,63 +1591,16 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
             </div>
           </div>
 
-          {/* Sidebar direita com tabs */}
-          <div className="w-80 border-l border-gray-200 dark:border-gray-700 flex flex-col bg-gray-50 dark:bg-gray-900">
-            {/* Tabs da sidebar */}
-            <div className="flex border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900/50 shrink-0">
+          {/* Painel da direita (o trilho de ícones fica na borda) */}
+          <div className={`w-80 border-l border-gray-200 dark:border-gray-700 flex-col bg-gray-50 dark:bg-gray-900 ${sidebarCollapsed ? 'hidden' : 'flex'}`}>
+            <div className="flex items-center gap-2 h-10 px-4 border-b border-gray-200 dark:border-gray-700 shrink-0">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">{SIDEBAR_TITLES[activeSidebarTab]}</h3>
               <button
-                onClick={() => setActiveSidebarTab('info')}
-                className={`flex-1 px-2 py-2 text-xs font-medium transition-colors ${
-                  activeSidebarTab === 'info'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-b-2 border-blue-500'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                }`}
+                onClick={() => collapseSidebar(true)}
+                title="Recolher o painel (mais espaço para a descrição e os comentários)"
+                className="ml-auto p-1 rounded text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-200"
               >
-                <User size={14} className="inline mr-1" />
-                Info
-              </button>
-              <button
-                onClick={() => setActiveSidebarTab('branches')}
-                className={`flex-1 px-2 py-2 text-xs font-medium transition-colors ${
-                  activeSidebarTab === 'branches'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-b-2 border-blue-500'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                }`}
-              >
-                <Code2 size={14} className="inline mr-1" />
-                Código
-              </button>
-              {(stepsTasks || activeSidebarTab === 'etapas') && (
-                <button
-                  onClick={() => setActiveSidebarTab('etapas')}
-                  title={stepsTasks ? `${stepsTasks.done} de ${stepsTasks.total} etapas feitas` : 'Etapas'}
-                  className={`flex-1 px-2 py-2 text-xs font-medium transition-colors ${
-                    activeSidebarTab === 'etapas'
-                      ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-b-2 border-blue-500'
-                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                  }`}
-                >
-                  <ListChecks size={14} className="inline mr-1" />
-                  Etapas
-                  {stepsTasks && <span className="ml-1 tabular-nums text-[10px] text-gray-400">{stepsTasks.done}/{stepsTasks.total}</span>}
-                </button>
-              )}
-              <button
-                onClick={() => setActiveSidebarTab('conversa')}
-                title="Conversa da equipe sobre o card (fica no git-calm, não vai para o GitHub)"
-                className={`flex-1 px-2 py-2 text-xs font-medium transition-colors ${
-                  activeSidebarTab === 'conversa'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-b-2 border-blue-500'
-                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
-                }`}
-              >
-                <MessagesSquare size={14} className="inline mr-1" />
-                Conversa
-                {!!chatCount && (
-                  <span className={`ml-1 tabular-nums text-[10px] ${chatUnread && activeSidebarTab !== 'conversa' ? 'px-1 rounded-full bg-amber-500 text-white font-semibold' : 'text-gray-400'}`}>
-                    {chatCount}
-                  </span>
-                )}
+                <ChevronsRight size={15} />
               </button>
             </div>
 
@@ -1607,98 +1626,49 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
             <div className={`flex-1 overflow-y-auto p-4 ${activeSidebarTab === 'conversa' ? 'hidden' : ''}`}>
               {activeSidebarTab === 'info' && (
                 <div className="space-y-6">
-                  {/* Metadata */}
-                  <div>
-                    <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2">
-                      Informações
-                    </h4>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                        <Clock size={12} />
-                        <span className="text-xs">Criado {formatDate(card.createdAt)}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                        <Clock size={12} />
-                        <span className="text-xs">Atualizado {formatDate(card.updatedAt)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Cards vinculados: pai e sub-issues (issue #12) */}
-                  <CardRelations
-                    key={`${card.repo}#${card.number}#${relationsVersion}`}
-                    token={token} org={org} repo={card.repo} number={card.number}
-                    onOpen={onOpenIssueLink}
-                    onLoaded={setLinkedKeys}
-                  />
-
-                  {/* Milestone */}
-                  {!isLoadingLinks && milestone ? (
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">
-                        Milestone
-                      </h4>
-                      <a
-                        href={milestone.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block p-3 bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 hover:border-blue-500 transition-colors"
-                      >
-                        <div className="flex items-center gap-2 mb-2">
-                          <p className="text-sm font-normal text-gray-900 dark:text-gray-100">
-                            {milestone.title}
-                          </p>
-                          <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
-                            milestone.state === 'OPEN'
-                              ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300'
-                              : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-300'
+                  {/* Mover para coluna */}
+                  {columns && columns.length > 0 && onMoveCard && columns.some(col => col.cards.some(c => c.id === card.id)) && (
+                    <div ref={moveDropdownRef}>
+                      <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2">Coluna</h4>
+                      <div className="relative">
+                        <button
+                          onClick={() => setShowMoveDropdown(v => !v)}
+                          disabled={moving}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                            moving
+                              ? 'opacity-50 cursor-wait border-gray-200 dark:border-gray-700'
+                              : 'border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-500 cursor-pointer'
+                          } bg-white dark:bg-gray-900`}
+                        >
+                          <span className={`${
+                            card.status === 'Done'
+                              ? 'text-green-700 dark:text-green-300'
+                              : card.status === 'In Progress'
+                              ? 'text-blue-700 dark:text-blue-300'
+                              : 'text-gray-700 dark:text-gray-300'
                           }`}>
-                            {milestone.state === 'OPEN' ? 'Aberto' : 'Fechado'}
+                            {moving ? 'Movendo…' : card.status}
                           </span>
-                        </div>
-                        {milestone.description && (
-                          <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                            {milestone.description}
-                          </p>
+                          <ChevronDown size={12} className="text-gray-400 shrink-0" />
+                        </button>
+                        {showMoveDropdown && (
+                          <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
+                            <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Mover para</p>
+                            {columns.filter(c => c.name !== card.status).map(col => (
+                              <button
+                                key={col.id}
+                                onClick={() => handleMoveToColumn(col.name)}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                              >
+                                <ArrowRight size={12} className="text-gray-400 shrink-0" />
+                                {col.name}
+                              </button>
+                            ))}
+                          </div>
                         )}
-                        <div className="flex items-center gap-4">
-                          {milestone.progressPercentage !== null && (
-                            <div className="flex-1">
-                              <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-400 mb-1">
-                                <span>Progresso</span>
-                                <span>{milestone.progressPercentage}%</span>
-                              </div>
-                              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
-                                <div
-                                  className="bg-blue-600 h-1.5 rounded-full transition-all"
-                                  style={{ width: `${milestone.progressPercentage}%` }}
-                                />
-                              </div>
-                            </div>
-                          )}
-                          {milestone.dueOn && (
-                            <div className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
-                              <Calendar size={12} />
-                              <span>{new Date(milestone.dueOn).toLocaleDateString('pt-BR')}</span>
-                            </div>
-                          )}
-                        </div>
-                      </a>
+                      </div>
                     </div>
-                  ) : null}
-
-                  {/* Possivelmente relacionados: parecidos pelo texto, para vincular (issue #11) */}
-                  <RelatedSuggestions
-                    key={`sug-${card.repo}#${card.number}`}
-                    token={token}
-                    org={org}
-                    card={card}
-                    boardCards={boardCards}
-                    linked={linkedKeys}
-                    onOpen={onOpenIssueLink}
-                    onLinked={() => setRelationsVersion(v => v + 1)}
-                  />
-
+                  )}
                   {/* Assignees */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
@@ -1851,50 +1821,127 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                     )}
                   </div>
 
-                  {/* Mover para coluna */}
-                  {columns && columns.length > 0 && onMoveCard && columns.some(col => col.cards.some(c => c.id === card.id)) && (
-                    <div ref={moveDropdownRef}>
-                      <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2">Coluna</h4>
-                      <div className="relative">
-                        <button
-                          onClick={() => setShowMoveDropdown(v => !v)}
-                          disabled={moving}
-                          className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                            moving
-                              ? 'opacity-50 cursor-wait border-gray-200 dark:border-gray-700'
-                              : 'border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-500 cursor-pointer'
-                          } bg-white dark:bg-gray-900`}
-                        >
-                          <span className={`${
-                            card.status === 'Done'
-                              ? 'text-green-700 dark:text-green-300'
-                              : card.status === 'In Progress'
-                              ? 'text-blue-700 dark:text-blue-300'
-                              : 'text-gray-700 dark:text-gray-300'
+                  {/* Milestone */}
+                  {!isLoadingLinks && milestone ? (
+                    <div>
+                      <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">
+                        Milestone
+                      </h4>
+                      <a
+                        href={milestone.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block p-3 bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 hover:border-blue-500 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 mb-2">
+                          <p className="text-sm font-normal text-gray-900 dark:text-gray-100">
+                            {milestone.title}
+                          </p>
+                          <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
+                            milestone.state === 'OPEN'
+                              ? 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300'
+                              : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-300'
                           }`}>
-                            {moving ? 'Movendo…' : card.status}
+                            {milestone.state === 'OPEN' ? 'Aberto' : 'Fechado'}
                           </span>
-                          <ChevronDown size={12} className="text-gray-400 shrink-0" />
-                        </button>
-                        {showMoveDropdown && (
-                          <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl py-1">
-                            <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Mover para</p>
-                            {columns.filter(c => c.name !== card.status).map(col => (
-                              <button
-                                key={col.id}
-                                onClick={() => handleMoveToColumn(col.name)}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                              >
-                                <ArrowRight size={12} className="text-gray-400 shrink-0" />
-                                {col.name}
-                              </button>
-                            ))}
-                          </div>
+                        </div>
+                        {milestone.description && (
+                          <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
+                            {milestone.description}
+                          </p>
                         )}
+                        <div className="flex items-center gap-4">
+                          {milestone.progressPercentage !== null && (
+                            <div className="flex-1">
+                              <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-400 mb-1">
+                                <span>Progresso</span>
+                                <span>{milestone.progressPercentage}%</span>
+                              </div>
+                              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5">
+                                <div
+                                  className="bg-blue-600 h-1.5 rounded-full transition-all"
+                                  style={{ width: `${milestone.progressPercentage}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {milestone.dueOn && (
+                            <div className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+                              <Calendar size={12} />
+                              <span>{new Date(milestone.dueOn).toLocaleDateString('pt-BR')}</span>
+                            </div>
+                          )}
+                        </div>
+                      </a>
+                    </div>
+                  ) : null}
+
+                  {/* Metadata */}
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-2">
+                      Datas
+                    </h4>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
+                        <Clock size={12} />
+                        <span className="text-xs">Criado {formatDate(card.createdAt)}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
+                        <Clock size={12} />
+                        <span className="text-xs">Atualizado {formatDate(card.updatedAt)}</span>
                       </div>
                     </div>
-                  )}
+                  </div>
+
                 </div>
+              )}
+
+              {/* Vínculos: fica montado (escondido) para os vinculados já estarem carregados na busca e no trilho */}
+              <div className={`space-y-6 ${activeSidebarTab === 'vinculos' ? '' : 'hidden'}`}>
+                  {/* Cards vinculados: pai e sub-issues (issue #12) */}
+                  <CardRelations
+                    key={`${card.repo}#${card.number}#${relationsVersion}`}
+                    token={token} org={org} repo={card.repo} number={card.number}
+                    onOpen={onOpenIssueLink}
+                    onLoaded={keys => { setLinkedKeys(keys); setLinkedLoaded(true); }}
+                  />
+
+                {linkedLoaded && linkedKeys.size === 0 && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 italic">Nenhum card vinculado a este.</p>
+                )}
+                  {/* Possivelmente relacionados: parecidos pelo texto, para vincular (issue #11) */}
+                  <RelatedSuggestions
+                    key={`sug-${card.repo}#${card.number}`}
+                    token={token}
+                    org={org}
+                    card={card}
+                    boardCards={boardCards}
+                    linked={linkedKeys}
+                    onOpen={onOpenIssueLink}
+                    onLinked={() => setRelationsVersion(v => v + 1)}
+                  />
+
+                <button
+                  onClick={() => selectSidebarTab('buscar')}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 text-xs text-gray-600 dark:text-gray-300 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400"
+                >
+                  <Search size={12} /> Buscar outro card para vincular
+                </button>
+              </div>
+
+              {activeSidebarTab === 'buscar' && (
+                <CardSearchPanel
+                  token={token}
+                  org={org}
+                  card={card}
+                  boardCards={boardCards}
+                  linked={linkedKeys}
+                  query={cardSearch}
+                  onQueryChange={setCardSearch}
+                  onOpen={onOpenIssueLink}
+                  onLinked={() => setRelationsVersion(v => v + 1)}
+                  onCite={citeInComment}
+                />
               )}
 
               {activeSidebarTab === 'branches' && (
@@ -2131,6 +2178,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
 
             </div>
           </div>
+
+          <CardSidebarRail
+            items={sidebarItems}
+            active={activeSidebarTab}
+            collapsed={sidebarCollapsed}
+            onSelect={selectSidebarTab}
+          />
         </div>
       </div>
     </div>

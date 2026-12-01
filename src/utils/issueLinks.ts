@@ -25,3 +25,16 @@ export function parseIssueLink(href: string, org: string): IssueLinkRef | null {
 export function isPlainLeftClick(e: { button: number; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
   return e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
 }
+
+/** Como vincular outro card a este (ver GitHubService.linkIssues) */
+export type LinkKind = 'filho' | 'pai' | 'bloqueado-por' | 'bloqueia';
+/** Opções do menu "Vincular": lido como "#N é…" */
+export const LINK_OPTIONS: Array<{ kind: LinkKind; label: string }> = [
+  { kind: 'filho', label: 'Sub-issue deste card' },
+  { kind: 'pai', label: 'Card pai deste card' },
+  { kind: 'bloqueado-por', label: 'Bloqueia este card' },
+  { kind: 'bloqueia', label: 'É bloqueado por este card' },
+];
+
+/** Chave "repo#número" (repo em minúsculas), a mesma usada para os cards já vinculados */
+export const issueKey = (c: { repo?: string; number: number }) => `${(c.repo ?? '').toLowerCase()}#${c.number}`;

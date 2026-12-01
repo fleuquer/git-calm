@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, CircleDot, CircleSlash, EyeOff, Link2, Loader2, Sparkles } from 'lucide-react';
 import { GitHubService, type SearchedIssue } from '../services/github';
 import type { ProjectCard } from '../types';
-import type { IssueLinkRef } from '../utils/issueLinks';
+import { LINK_OPTIONS, type IssueLinkRef, type LinkKind } from '../utils/issueLinks';
 import { cardMeta, keyTerms, rankSimilar, type Match } from '../utils/similarity';
 
 interface Candidate {
@@ -32,13 +32,6 @@ interface Props {
   onLinked: () => void;
 }
 
-type LinkKind = 'filho' | 'pai' | 'bloqueado-por' | 'bloqueia';
-const LINK_OPTIONS: Array<{ kind: LinkKind; label: string }> = [
-  { kind: 'filho', label: 'Sub-issue deste card' },
-  { kind: 'pai', label: 'Card pai deste card' },
-  { kind: 'bloqueado-por', label: 'Bloqueia este card' },
-  { kind: 'bloqueia', label: 'É bloqueado por este card' },
-];
 
 const IGNORED_KEY = 'gitcalm_related_ignored';
 const keyOf = (c: { repo?: string; number: number }) => `${(c.repo ?? '').toLowerCase()}#${c.number}`;

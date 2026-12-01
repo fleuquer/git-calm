@@ -929,6 +929,34 @@ export class GitHubService {
   }
 
   /**
+   * Busca livre de issues na organização (aba "Buscar card"): todas as palavras precisam
+   * aparecer no título ou na descrição; um número sozinho acha a issue com esse número.
+   */
+  async searchOrgIssuesText(org: string, query: string, limit = 30): Promise<SearchedIssue[]> {
+    const text = query.replace(/["()]/g, ' ').replace(/^#/, '').trim();
+    if (!text) return [];
+    const num = /^\d+$/.test(text) ? Number(text) : null;
+    const q = num !== null ? `org:${org} is:issue ${num}` : `org:${org} is:issue ${text} in:title,body`;
+    const { data } = await this.octokit.request('GET /search/issues', { q, per_page: num !== null ? 50 : limit });
+    const items: SearchedIssue[] = (data.items ?? []).map((i: any) => {
+      const [owner, repo] = String(i.repository_url ?? '').split('/').slice(-2);
+      return {
+        number: i.number,
+        title: i.title ?? '',
+        body: i.body ?? '',
+        url: i.html_url,
+        owner,
+        repo,
+        state: i.state === 'closed' ? 'CLOSED' : 'OPEN',
+        stateReason: i.state_reason ?? undefined,
+        labels: (i.labels ?? []).map((l: any) => ({ name: typeof l === 'string' ? l : l?.name ?? '' })).filter((l: any) => l.name),
+      } as SearchedIssue;
+    });
+    // pelo número, a busca do GitHub também traz quem só cita o número: fica só a issue certa
+    return num !== null ? items.filter(i => i.number === num) : items;
+  }
+
+  /**
    * Cria um vínculo entre dois cards no GitHub:
    * - 'filho': o outro vira sub-issue deste
    * - 'pai': este vira sub-issue do outro

@@ -21,7 +21,10 @@ export const CHANGELOG: VersionEntry[] = [
     changes: [
       { type: 'improvement', description: 'Comentário no card: a caixa de texto cresce conforme o texto, sem barra de rolagem; o mesmo vale para os campos dos modelos (como o de Conclusão de Demanda), que agora também têm a barra de formatação ao clicar neles' },
       { type: 'improvement', description: 'Listas no comentário: Enter continua a lista (ou as etapas) e Enter num item vazio encerra; Tab e Shift+Tab mudam o nível do item' },
+      { type: 'improvement', description: 'Card aberto: a lateral direita virou um trilho de ícones na borda, com o nome ao passar o mouse e contadores (vínculos, etapas feitas, mensagens); clicar no ícone do painel aberto recolhe o painel para dar mais espaço à descrição e aos comentários, e ele continua recolhido nos próximos cards' },
+      { type: 'improvement', description: 'Painel Informações mais enxuto (coluna, responsáveis, labels, milestone e datas): os cards vinculados e os possivelmente relacionados foram para o painel novo "Vínculos", e Etapas fica sempre disponível no trilho' },
       { type: 'feat', description: 'Atalhos de formatação no comentário e nos campos dos modelos: Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+K link, Ctrl+Shift+X tachado, Ctrl+Shift+. citação, Ctrl+Shift+8 lista, Ctrl+Shift+7 lista numerada e Ctrl+Shift+9 lista de etapas (também com botão novo na barra); repetir o atalho tira a formatação' },
+      { type: 'feat', description: 'Buscar card, dentro do card aberto: acha qualquer card da organização, do quadro ou não, pelo número, título ou descrição; dá para abrir o card e voltar (Alt+← ou a trilha no topo, com a busca guardada), vincular ao card aberto (sub-issue, pai, bloqueia ou é bloqueado) ou citá-lo no comentário' },
       { type: 'fix', description: 'Ctrl+Z desfaz a formatação aplicada pelos botões e atalhos (antes apagava o histórico do desfazer)' },
     ],
   },
