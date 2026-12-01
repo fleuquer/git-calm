@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, User, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Bold, Italic, Strikethrough, List, ListOrdered, Code, Code2, Quote, Minus, Link2 } from 'lucide-react';
+import { ListChecks, MessagesSquare, NotebookPen, Pin, X, ExternalLink, Calendar, Clock, User, Plus, Send, Trash2, GitBranch, GitCommit, ArrowUpDown, ChevronDown, ChevronUp, CheckCircle, FileText, AlertCircle, MessageSquare, Clipboard, Eye, ArrowRight, Maximize2, Minimize2, Code2 } from 'lucide-react';
 import { togglePin, usePinnedCards } from '../utils/pinnedCards';
 import { sameIssue } from '../utils/cardHistory';
 import { requestNewNote } from '../services/noteDraft';
 import { CardRelations } from './CardRelations';
 import { RelatedSuggestions } from './RelatedSuggestions';
 import { CardStepsPanel } from './CardStepsPanel';
+import { MarkdownEditor } from './MarkdownEditor';
+import { keysOf } from '../utils/markdownEditing';
 import { countTasks } from '../utils/taskProgress';
 import type { Assignee, ProjectCard, ProjectColumn } from '../types';
 import type { CommentTemplate } from '../types/commentTemplates';
@@ -217,92 +219,6 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
     users: mentionUsers,
     onActivate: loadMembersOnce,
   });
-
-  const applyFormat = (type: string) => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const selected = newComment.slice(start, end);
-    const before = newComment.slice(0, start);
-    const after = newComment.slice(end);
-
-    let replacement = '';
-    let cursorOffset = 0;
-
-    const lineStart = before.lastIndexOf('\n') + 1;
-    const currentLine = newComment.slice(lineStart, end);
-
-    switch (type) {
-      case 'bold':
-        replacement = `**${selected || 'texto'}**`;
-        cursorOffset = selected ? replacement.length : 2;
-        break;
-      case 'italic':
-        replacement = `_${selected || 'texto'}_`;
-        cursorOffset = selected ? replacement.length : 1;
-        break;
-      case 'strike':
-        replacement = `~~${selected || 'texto'}~~`;
-        cursorOffset = selected ? replacement.length : 2;
-        break;
-      case 'code':
-        replacement = `\`${selected || 'código'}\``;
-        cursorOffset = selected ? replacement.length : 1;
-        break;
-      case 'codeblock':
-        replacement = `\`\`\`\n${selected || 'código'}\n\`\`\``;
-        cursorOffset = selected ? replacement.length : 4;
-        break;
-      case 'h1':
-        replacement = `# ${currentLine.replace(/^#+\s*/, '') || 'Título'}`;
-        setNewComment(newComment.slice(0, lineStart) + replacement + after);
-        requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(lineStart + replacement.length, lineStart + replacement.length); });
-        return;
-      case 'h2':
-        replacement = `## ${currentLine.replace(/^#+\s*/, '') || 'Título'}`;
-        setNewComment(newComment.slice(0, lineStart) + replacement + after);
-        requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(lineStart + replacement.length, lineStart + replacement.length); });
-        return;
-      case 'h3':
-        replacement = `### ${currentLine.replace(/^#+\s*/, '') || 'Título'}`;
-        setNewComment(newComment.slice(0, lineStart) + replacement + after);
-        requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(lineStart + replacement.length, lineStart + replacement.length); });
-        return;
-      case 'quote':
-        replacement = `> ${selected || 'citação'}`;
-        cursorOffset = selected ? replacement.length : 2;
-        break;
-      case 'ul':
-        replacement = selected
-          ? selected.split('\n').map(l => `- ${l}`).join('\n')
-          : `- item`;
-        cursorOffset = selected ? replacement.length : 2;
-        break;
-      case 'ol':
-        replacement = selected
-          ? selected.split('\n').map((l, i) => `${i + 1}. ${l}`).join('\n')
-          : `1. item`;
-        cursorOffset = selected ? replacement.length : 3;
-        break;
-      case 'link':
-        replacement = selected ? `[${selected}](url)` : `[texto](url)`;
-        cursorOffset = selected ? selected.length + 3 : 6;
-        break;
-      case 'hr':
-        replacement = `\n---\n`;
-        cursorOffset = replacement.length;
-        break;
-      default:
-        return;
-    }
-
-    const next = before + replacement + after;
-    setNewComment(next);
-    const pos = start + cursorOffset;
-    requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(pos, pos); });
-  };
 
   type TimelineItem =
     | { kind: 'comment'; id: string; author: string; authorAvatar: string; body: string; createdAt: string }
@@ -1012,12 +928,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                                   Descrição da Alteração *
                                 </label>
-                                <textarea
+                                <MarkdownEditor
                                   value={templateData.descricao || ''}
-                                  onChange={(e) => setTemplateData({...templateData, descricao: e.target.value})}
+                                  onValueChange={v => setTemplateData(d => ({...d, descricao: v}))}
                                   placeholder="Explique qual foi a alteração realizada..."
-                                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 resize-none focus:ring-2 focus:ring-green-500"
-                                  rows={3}
+                                  toolbar="ao-focar"
+                                  className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden focus-within:ring-2 focus-within:ring-green-500"
+                                  inputClassName="w-full px-3 py-2 text-sm bg-transparent text-gray-900 dark:text-gray-100 focus:outline-none"
                                 />
                               </div>
 
@@ -1069,12 +986,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                                   Testes a Serem Realizados (opcional - um por linha)
                                 </label>
-                                <textarea
+                                <MarkdownEditor
                                   value={templateData.testesRealizados || ''}
-                                  onChange={(e) => setTemplateData({...templateData, testesRealizados: e.target.value})}
+                                  onValueChange={v => setTemplateData(d => ({...d, testesRealizados: v}))}
                                   placeholder="Verificar login&#10;Testar recuperação de senha&#10;Validar redirecionamento"
-                                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 resize-none focus:ring-2 focus:ring-green-500"
-                                  rows={3}
+                                  toolbar="ao-focar"
+                                  className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden focus-within:ring-2 focus-within:ring-green-500"
+                                  inputClassName="w-full px-3 py-2 text-sm bg-transparent text-gray-900 dark:text-gray-100 focus:outline-none"
                                 />
                               </div>
 
@@ -1082,12 +1000,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                                   Informações Auxiliares (opcional)
                                 </label>
-                                <textarea
+                                <MarkdownEditor
                                   value={templateData.informacoesAuxiliares || ''}
-                                  onChange={(e) => setTemplateData({...templateData, informacoesAuxiliares: e.target.value})}
+                                  onValueChange={v => setTemplateData(d => ({...d, informacoesAuxiliares: v}))}
                                   placeholder="Credenciais: user@test.com / 123456&#10;Vídeo: http://link-video.com"
-                                  className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 resize-none focus:ring-2 focus:ring-green-500"
-                                  rows={3}
+                                  toolbar="ao-focar"
+                                  className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden focus-within:ring-2 focus-within:ring-green-500"
+                                  inputClassName="w-full px-3 py-2 text-sm bg-transparent text-gray-900 dark:text-gray-100 focus:outline-none"
                                 />
                               </div>
 
@@ -1249,12 +1168,13 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                                       </div>
                                     )
                                   ) : field.type === 'textarea' ? (
-                                    <textarea
+                                    <MarkdownEditor
                                       value={templateData[field.id] || ''}
-                                      onChange={(e) => setTemplateData({...templateData, [field.id]: e.target.value})}
+                                      onValueChange={v => setTemplateData(d => ({...d, [field.id]: v}))}
                                       placeholder={field.placeholder}
-                                      className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 resize-none focus:ring-2 focus:ring-blue-500"
-                                      rows={3}
+                                      toolbar="ao-focar"
+                                      className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500"
+                                      inputClassName="w-full px-3 py-2 text-sm bg-transparent text-gray-900 dark:text-gray-100 focus:outline-none"
                                     />
                                   ) : (
                                     <input
@@ -1319,96 +1239,23 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                               </button>
                             </div>
 
-                            {/* Toolbar de formatação */}
-                            {!showPreview && (
-                              <div className="flex items-center gap-0.5 px-2 py-1 bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700 flex-wrap">
-                                {/* Headings */}
-                                {(['h1','h2','h3'] as const).map(h => (
-                                  <button key={h} type="button" onClick={() => applyFormat(h)}
-                                    className="px-1.5 py-0.5 text-xs font-bold text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                    title={`Título ${h.slice(1)}`}>
-                                    {h.toUpperCase()}
-                                  </button>
-                                ))}
-                                <span className="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-0.5" />
-                                {/* Inline formatting */}
-                                <button type="button" onClick={() => applyFormat('bold')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Negrito (Ctrl+B)">
-                                  <Bold size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('italic')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Itálico (Ctrl+I)">
-                                  <Italic size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('strike')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Tachado">
-                                  <Strikethrough size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('code')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Código inline">
-                                  <Code size={13} />
-                                </button>
-                                <span className="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-0.5" />
-                                {/* Block formatting */}
-                                <button type="button" onClick={() => applyFormat('quote')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Citação">
-                                  <Quote size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('ul')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Lista">
-                                  <List size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('ol')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Lista numerada">
-                                  <ListOrdered size={13} />
-                                </button>
-                                <span className="w-px h-4 bg-gray-300 dark:bg-gray-600 mx-0.5" />
-                                {/* Extra */}
-                                <button type="button" onClick={() => applyFormat('codeblock')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Bloco de código">
-                                  <Code2 size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('link')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Link">
-                                  <Link2 size={13} />
-                                </button>
-                                <button type="button" onClick={() => applyFormat('hr')}
-                                  className="p-1 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100 rounded transition-colors"
-                                  title="Linha horizontal">
-                                  <Minus size={13} />
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Conteúdo do editor */}
+                            {/* Conteúdo do editor: a caixa cresce com o texto */}
                             <div className="relative bg-white dark:bg-gray-800">
-                              {!showPreview ? (
-                                <textarea
-                                  ref={textareaRef}
+                              {!showPreview && (
+                                <MarkdownEditor
+                                  textareaRef={textareaRef}
                                   value={newComment}
-                                  onChange={(e) => { setNewComment(e.target.value); mention.refresh(); }}
+                                  onValueChange={v => { setNewComment(v); mention.refresh(); }}
                                   onClick={mention.refresh}
                                   onKeyUp={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') mention.refresh(); }}
-                                  onKeyDown={(e) => {
-                                    if (mention.handleKeyDown(e)) return;
-                                    if ((e.ctrlKey || e.metaKey) && e.key === 'b') { e.preventDefault(); applyFormat('bold'); }
-                                    if ((e.ctrlKey || e.metaKey) && e.key === 'i') { e.preventDefault(); applyFormat('italic'); }
-                                  }}
+                                  onKeyDown={(e) => { mention.handleKeyDown(e); }}
                                   placeholder="Adicionar um comentário... (suporta Markdown)"
-                                  className={`w-full px-3 py-2 bg-transparent text-gray-900 dark:text-gray-100 text-sm resize-y focus:outline-none ${commentEditorExpanded ? 'min-h-[60vh]' : 'min-h-[300px]'}`}
-                                  rows={5}
-                                />
-                              ) : null}
-                              {!showPreview && mention.popup}
+                                  minRows={10}
+                                  inputClassName={`px-3 py-2 bg-transparent text-gray-900 dark:text-gray-100 text-sm focus:outline-none ${commentEditorExpanded ? 'min-h-[60vh]' : ''}`}
+                                >
+                                  {mention.popup}
+                                </MarkdownEditor>
+                              )}
                               {showPreview && (
                                 <div className={`px-3 py-2 ${commentEditorExpanded ? 'min-h-[60vh]' : 'min-h-[300px]'}`}>
                                   {newComment ? (
@@ -1433,7 +1280,10 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                           {/* Dicas e botão de enviar */}
                           <div className="flex items-center justify-between">
                             <p className="text-xs text-gray-500 dark:text-gray-400">
-                              <span className="font-medium">Dica:</span> Use <code className="px-1 bg-gray-100 dark:bg-gray-700 rounded">#123</code> para referenciar issues
+                              <code className="px-1 bg-gray-100 dark:bg-gray-700 rounded">#123</code> cita um card
+                              {' · '}<kbd className="font-sans">{keysOf('task')}</kbd> lista de etapas
+                              {' · '}<kbd className="font-sans">{keysOf('link')}</kbd> link
+                              <span className="text-gray-400"> · os demais atalhos aparecem ao passar o mouse nos botões</span>
                             </p>
                             <button
                               onClick={async () => {

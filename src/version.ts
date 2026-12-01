@@ -1,4 +1,4 @@
-export const CURRENT_VERSION = '0.1.13';
+export const CURRENT_VERSION = '0.1.14';
 export const VERSION_STORAGE_KEY = 'app_last_seen_version';
 
 export interface Change {
@@ -14,6 +14,17 @@ export interface VersionEntry {
 }
 
 export const CHANGELOG: VersionEntry[] = [
+  {
+    version: '0.1.14',
+    date: '2026-12-01',
+    label: '',
+    changes: [
+      { type: 'improvement', description: 'Comentário no card: a caixa de texto cresce conforme o texto, sem barra de rolagem; o mesmo vale para os campos dos modelos (como o de Conclusão de Demanda), que agora também têm a barra de formatação ao clicar neles' },
+      { type: 'improvement', description: 'Listas no comentário: Enter continua a lista (ou as etapas) e Enter num item vazio encerra; Tab e Shift+Tab mudam o nível do item' },
+      { type: 'feat', description: 'Atalhos de formatação no comentário e nos campos dos modelos: Ctrl+B negrito, Ctrl+I itálico, Ctrl+E código, Ctrl+K link, Ctrl+Shift+X tachado, Ctrl+Shift+. citação, Ctrl+Shift+8 lista, Ctrl+Shift+7 lista numerada e Ctrl+Shift+9 lista de etapas (também com botão novo na barra); repetir o atalho tira a formatação' },
+      { type: 'fix', description: 'Ctrl+Z desfaz a formatação aplicada pelos botões e atalhos (antes apagava o histórico do desfazer)' },
+    ],
+  },
   {
     version: '0.1.13',
     date: '2026-11-30',
