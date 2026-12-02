@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, Check, Pencil, Plus, StickyNote } from 'lucide-react';
+import { AlarmClock, Check, Minus, Pencil, Plus, StickyNote } from 'lucide-react';
 import {
   addReminder,
   formatWhen,
@@ -167,15 +167,18 @@ export function CardReminderButton({ card, onClick }: { card: { number: number; 
 
 // ── Dentro do card: as notas adesivas ───────────────────────────────────────────────────────
 /**
- * Lembretes do card como notas adesivas. "lado": coluna à esquerda, fora do card (telas largas);
- * "dentro": faixa abaixo do cabeçalho (telas estreitas, onde não cabe ao lado).
+ * Lembretes do card como notas adesivas. "lado": quadro flutuante sobre o canto do card (não
+ * empurra o card), que recolhe num selo pequeno; "dentro": faixa abaixo do cabeçalho.
  */
-export function CardReminderNotes({ card, adding, onAddingChange, variant = 'lado', className = '' }: {
+export function CardReminderNotes({ card, adding, onAddingChange, variant = 'lado', className = '', collapsed = false, onCollapsedChange }: {
   card: ReminderCard;
   adding: boolean;
   onAddingChange: (v: boolean) => void;
   variant?: 'lado' | 'dentro';
   className?: string;
+  /** "lado": recolhido num selo com a quantidade (clique abre de novo) */
+  collapsed?: boolean;
+  onCollapsedChange?: (v: boolean) => void;
 }) {
   const list = remindersOf(useReminders(), card);
   const now = useNow();
@@ -183,6 +186,22 @@ export function CardReminderNotes({ card, adding, onAddingChange, variant = 'lad
 
   if (!list.length && !adding) return null;
   const lado = variant === 'lado';
+
+  if (lado && collapsed && !adding) {
+    const vencido = list.some(r => isDue(r, now));
+    return (
+      <button
+        onClick={e => { e.stopPropagation(); onCollapsedChange?.(false); }}
+        title={`${tooltip(list)}\n\nClique para mostrar`}
+        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg shadow-lg text-xs font-semibold text-white ${
+          vencido ? 'bg-red-500 hover:bg-red-600' : 'bg-yellow-500 hover:bg-yellow-600'
+        }`}
+      >
+        <NoteIcon size={13} />
+        {list.length === 1 ? '1 lembrete' : `${list.length} lembretes`}
+      </button>
+    );
+  }
 
   return (
     <div
@@ -199,6 +218,15 @@ export function CardReminderNotes({ card, adding, onAddingChange, variant = 'lad
               className="ml-auto p-0.5 rounded text-white/70 hover:text-white hover:bg-white/15"
             >
               <Plus size={14} />
+            </button>
+          )}
+          {onCollapsedChange && (
+            <button
+              onClick={() => { onAddingChange(false); onCollapsedChange(true); }}
+              title="Recolher (fica só um selo no canto; vale para os próximos cards)"
+              className={`${adding ? 'ml-auto ' : ''}p-0.5 rounded text-white/70 hover:text-white hover:bg-white/15`}
+            >
+              <Minus size={14} />
             </button>
           )}
         </div>
