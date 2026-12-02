@@ -11,7 +11,8 @@ import { CardSearchPanel } from './CardSearchPanel';
 import { CardSidebarRail, type RailItem } from './CardSidebarRail';
 import { MarkdownEditor } from './MarkdownEditor';
 import { keysOf } from '../utils/markdownEditing';
-import { countTasks } from '../utils/taskProgress';
+import { countHtmlTasks, countTasks } from '../utils/taskProgress';
+import { setCommentSteps } from '../utils/commentSteps';
 import type { Assignee, ProjectCard, ProjectColumn } from '../types';
 import type { CommentTemplate } from '../types/commentTemplates';
 import { GitHubService } from '../services/github';
@@ -368,6 +369,30 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const [availableTemplates, setAvailableTemplates] = useState<CommentTemplate[]>([]);
   const [showTemplateForm, setShowTemplateForm] = useState(true); // Controla visibilidade do formulário
 
+  // etapas dos comentários do card aberto: o quadro mostra o total na hora
+  useEffect(() => {
+    if (!card || !details) return;
+    const c = countHtmlTasks(details.comments.map(x => x.body));
+    setCommentSteps(card, c.done, c.total);
+  }, [card, details]);
+
+  // Ir até um comentário (ex.: vindo da aba Etapas), com um destaque rápido
+  const [flashComment, setFlashComment] = useState<string | null>(null);
+  const showComment = (commentId: string | null) => {
+    if (!commentId) { setActiveTab('description'); return; }
+    setActiveTab('timeline');
+    setTimelineFilter(f => (f === 'activity' ? 'all' : f));
+    setCommentAuthorFilter(null);
+    setCollapsedComments(prev => { if (!prev.has(commentId)) return prev; const n = new Set(prev); n.delete(commentId); return n; });
+    setFlashComment(commentId);
+    setTimeout(() => setFlashComment(cur => (cur === commentId ? null : cur)), 2200);
+    // espera a aba renderizar
+    setTimeout(() => {
+      const el = timelineScrollRef.current?.querySelector(`[data-comment-id="${CSS.escape(commentId)}"]`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   // Escrevendo um comentário em tela larga: leitura (descrição e comentários) à esquerda e o editor à direita
   const splitWide = useMediaQuery('(min-width: 1100px)');
   const split = splitWide && showCommentEditor && !commentEditorExpanded;
@@ -569,7 +594,9 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
   const pinned = pins.some(p => sameIssue(p, card));
   const cardKey = `${card.repo ?? ''}#${card.number}`;
   const currentBody = stepsBody?.key === cardKey ? stepsBody.body : card.body;
-  const stepsTasks = countTasks(currentBody);
+  // etapas da descrição e dos comentários (pelo HTML já carregado); antes de carregar, só as da descrição
+  const htmlSteps = details ? countHtmlTasks([details.body, ...details.comments.map(c => c.body)]) : null;
+  const stepsTasks = htmlSteps?.total ? htmlSteps : countTasks(currentBody);
 
   const rel = card.relations;
   const vinculosCount = linkedLoaded
@@ -1372,7 +1399,7 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                             if (item.kind === 'comment') {
                               const isExpanded = !collapsedComments.has(item.id);
                               return (
-                                <div key={`c-${item.id}`} className="flex gap-3">
+                                <div key={`c-${item.id}`} data-comment-id={item.id} className={`flex gap-3 scroll-mt-3 rounded-lg transition-shadow duration-500 ${flashComment === item.id ? 'ring-2 ring-blue-400 ring-offset-4 ring-offset-white dark:ring-offset-gray-800' : ''}`}>
                                   <div className="w-8 shrink-0 flex justify-center pt-0.5 relative z-10">
                                     <img src={item.authorAvatar} alt={item.author} className="w-8 h-8 rounded-full ring-2 ring-white dark:ring-gray-800" />
                                   </div>
@@ -2302,8 +2329,9 @@ export const CardDetailModal: React.FC<Props> = ({ card, isOpen, onClose, token,
                   repo={card.repo}
                   number={card.number}
                   initialBody={currentBody}
+                  onShowComment={showComment}
                   onChanged={body => {
-                    setStepsBody({ key: cardKey, body });
+                    if (body !== undefined) setStepsBody({ key: cardKey, body });
                     loadDetails(); // descrição do card
                     onUpdate?.(); // progresso no quadro
                   }}

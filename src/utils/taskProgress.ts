@@ -87,3 +87,18 @@ export function addTask(body: string, text: string): string {
   lines.splice(last.line + 1, 0, `${next}[ ] ${text}${cr}`);
   return lines.join('\n');
 }
+
+/**
+ * Etapas no HTML que o GitHub devolve (bodyHTML da descrição e dos comentários): as caixinhas
+ * "task-list-item-checkbox". Serve para contar sem buscar o Markdown de cada comentário.
+ */
+export function countHtmlTasks(htmls: Array<string | undefined>): { done: number; total: number } {
+  let done = 0, total = 0;
+  for (const html of htmls) {
+    for (const tag of html?.match(/<input[^>]*task-list-item-checkbox[^>]*>/g) ?? []) {
+      total++;
+      if (/\schecked\b/.test(tag)) done++;
+    }
+  }
+  return { done, total };
+}

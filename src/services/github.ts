@@ -78,6 +78,18 @@ export interface SearchedIssue {
   labels: Array<{ name: string }>;
 }
 
+/** Comentário da issue com o texto original em Markdown */
+export interface RawIssueComment {
+  id: number;
+  /** Id do GraphQL (o mesmo dos comentários da linha do tempo do card) */
+  nodeId: string;
+  author: string;
+  avatar: string;
+  body: string;
+  createdAt: string;
+  url: string;
+}
+
 export interface IssueRelations {
   parent: RelatedIssue | null;
   children: RelatedIssue[];
@@ -1005,6 +1017,48 @@ export class GitHubService {
   /** Grava a descrição da issue (Markdown) */
   async updateIssueBody(org: string, repo: string, issueNumber: number, body: string): Promise<void> {
     await this.octokit.rest.issues.update({ owner: org, repo, issue_number: issueNumber, body });
+  }
+
+  /** Comentários da issue em Markdown (para ler e marcar as etapas escritas neles) */
+  async listIssueCommentsRaw(org: string, repo: string, issueNumber: number): Promise<RawIssueComment[]> {
+    const out: RawIssueComment[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const { data } = await this.octokit.rest.issues.listComments({ owner: org, repo, issue_number: issueNumber, per_page: 100, page });
+      out.push(...data.map(c => ({
+        id: c.id, nodeId: c.node_id, author: c.user?.login ?? '', avatar: c.user?.avatar_url ?? '', body: c.body ?? '', createdAt: c.created_at, url: c.html_url,
+      })));
+      if (data.length < 100) break;
+    }
+    return out;
+  }
+
+  /**
+   * Texto (Markdown) dos últimos 100 comentários de várias issues numa consulta só, para contar
+   * as etapas escritas nos comentários dos cards do quadro. Chave: "repo#número" (repo em minúsculas).
+   */
+  async getCommentBodiesBatch(org: string, issues: Array<{ repo: string; number: number }>): Promise<Map<string, string[]>> {
+    const valid = issues.filter(i => /^[\w.-]+$/.test(i.repo) && Number.isInteger(i.number));
+    const out = new Map<string, string[]>();
+    if (!valid.length) return out;
+    const parts = valid.map((i, idx) =>
+      `i${idx}: repository(owner: $org, name: "${i.repo}") { issue(number: ${i.number}) { comments(last: 100) { nodes { body } } } }`);
+    const data: any = await this.octokit.graphql(`query($org: String!) { ${parts.join('\n')} }`, { org });
+    valid.forEach((i, idx) => {
+      const nodes = data?.[`i${idx}`]?.issue?.comments?.nodes;
+      if (Array.isArray(nodes)) out.set(`${i.repo.toLowerCase()}#${i.number}`, nodes.map((n: any) => n?.body ?? ''));
+    });
+    return out;
+  }
+
+  /** Texto atual de um comentário (Markdown) */
+  async getIssueCommentBody(org: string, repo: string, commentId: number): Promise<string> {
+    const { data } = await this.octokit.rest.issues.getComment({ owner: org, repo, comment_id: commentId });
+    return data.body ?? '';
+  }
+
+  /** Grava o texto de um comentário (Markdown) */
+  async updateIssueCommentBody(org: string, repo: string, commentId: number, body: string): Promise<void> {
+    await this.octokit.rest.issues.updateComment({ owner: org, repo, comment_id: commentId, body });
   }
 
   async getIssueDetails(org: string, repo: string, issueNumber: number) {

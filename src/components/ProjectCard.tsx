@@ -6,6 +6,7 @@ import { sameIssue } from '../utils/cardHistory';
 import type { ProjectCard as ProjectCardType } from '../types';
 import { Pin, Clock, AlertCircle, XCircle, AlertTriangle, Wrench, Sparkles, MapPin, Calendar, UserX, GitFork, Ban, ListChecks } from 'lucide-react';
 import { countTasks } from '../utils/taskProgress';
+import { useCommentSteps } from '../utils/commentSteps';
 import { convertGithubEmojis } from '../utils/emojiConverter';
 import { getLabelStyle } from '../utils/labelColors';
 import { normalizeTitleCase } from '../utils/titleCase';
@@ -242,8 +243,15 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
   const maxAvatars = 3;
   const shownAvatars = hasNoAssignees ? 1 : Math.min(card.assignees.length, maxAvatars);
   // No compacto o card é baixo: avatar menor para não encostar no tempo do canto superior
-  // Tarefas marcáveis na descrição do card
-  const tasks = React.useMemo(() => countTasks(card.body), [card.body]);
+  // Etapas do card: as da descrição e as escritas nos comentários (buscadas em segundo plano)
+  const descTasks = React.useMemo(() => countTasks(card.body), [card.body]);
+  const commentTasks = useCommentSteps(card);
+  const tasks = descTasks || commentTasks?.total
+    ? { done: (descTasks?.done ?? 0) + (commentTasks?.done ?? 0), total: (descTasks?.total ?? 0) + (commentTasks?.total ?? 0) }
+    : null;
+  const tasksTitle = tasks && (commentTasks?.total
+    ? `Etapas do card: ${tasks.done} de ${tasks.total} feitas\n(descrição: ${descTasks?.done ?? 0}/${descTasks?.total ?? 0} · comentários: ${commentTasks.done}/${commentTasks.total})`
+    : `Etapas do card: ${tasks.done} de ${tasks.total} feitas`);
   const avatarPx = compactView ? 24 : 28;
   const avatarSizeClass = compactView ? 'w-6 h-6' : 'w-7 h-7';
   const avatarStep = listLayout ? avatarPx + 2 : avatarPx - 6; // quadrados lado a lado / redondos sobrepostos
@@ -415,9 +423,9 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
                   : <span className="flex items-center text-gray-400 dark:text-gray-500" title={tip}>{icon}</span>;
               })()}
 
-              {/* Lista de tarefas na descrição (checkboxes), como o "1 de 2 tarefas" do GitHub */}
-              {tasks && (
-                <ProgressChip icon={<ListChecks size={12} />} done={tasks.done} total={tasks.total} title={`Tarefas da descrição: ${tasks.done} de ${tasks.total} feitas`} />
+              {/* Etapas (checkboxes) da descrição e dos comentários, como o "1 de 2 tarefas" do GitHub */}
+              {tasks && tasksTitle && (
+                <ProgressChip icon={<ListChecks size={12} />} done={tasks.done} total={tasks.total} title={tasksTitle} />
               )}
             </div>
           )}

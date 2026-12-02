@@ -54,6 +54,7 @@ import { DevToolsView } from './components/DevToolsView';
 import { DevToolsNotesPanel } from './components/DevToolsNotesPanel';
 import { ReportBugMenu } from './components/ReportBugMenu';
 import { SelectionTools } from './components/SelectionTools';
+import { configureCommentSteps } from './utils/commentSteps';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { OrgConfigPrompt } from './components/OrgConfigPrompt';
 import { PinnedCardsSidebar } from './components/PinnedCardsSidebar';
@@ -1041,6 +1042,8 @@ function App() {
 
   // ── Supabase: eventos ao vivo, daily e presença ─────────────────────────────
   // Canal de eventos da organização (daily, conversa nos cards); independe de aparecer online
+  // etapas nos comentários dos cards (contadas em segundo plano para o quadro)
+  useEffect(() => { configureCommentSteps(token, org); }, [token, org]);
   const [orgEventsOn, setOrgEventsOn] = useState(false);
   useEffect(() => {
     if (!token || !org || !user?.login) return;
