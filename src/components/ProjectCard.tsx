@@ -431,7 +431,7 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
           )}
         </div>
 
-        {/* Conteúdo expansível (oculto em modo compacto, visível ao hover) */}
+        {/* Detalhes (ocultos no modo compacto) */}
         <div className={compactView ? 'compact-card-expandable' : ''} style={reserveAvatarSpace}>
           {/* Labels regulares */}
           {regularLabels.length > 0 && (
@@ -520,7 +520,7 @@ function shouldHideLabel(labelName: string, activeViewId?: string, hiddenLabels?
           </div>
         </div>
         </div>
-        {/* Fim do conteúdo expansível */}
+        {/* Fim dos detalhes */}
 
         {/* Responsáveis: canto inferior direito (quadrados na lista, redondos nos cartões) */}
         {card.assignees.length > 0 ? (

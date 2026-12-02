@@ -443,28 +443,16 @@ body {
   }
 }
 
-/* Estilos para visão compacta dos cards */
+/* Visão compacta dos cards: fica sempre compacta (sem abrir ao passar o mouse, que fazia o
+   card "pular"); os detalhes escondidos aparecem ao abrir o card */
 .compact-card-view .compact-card-expandable {
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: max-height 0.3s ease-out, opacity 0.2s ease-out;
-}
-
-.compact-card-view:hover .compact-card-expandable {
-  max-height: 1000px;
-  opacity: 1;
-  transition: max-height 0.4s ease-in, opacity 0.3s ease-in 0.1s;
+  display: none;
 }
 
 /* Ajustar espaçamento e altura mínima quando compacto */
 .compact-card-view {
   padding: 0.5rem 0.75rem;
   min-height: auto;
-}
-
-.compact-card-view:hover {
-  padding: 0.625rem 0.75rem;
 }
 
 /* Reduzir margens internas no modo compacto */
@@ -477,8 +465,7 @@ body {
   margin-bottom: 0.375rem;
 }
 
-/* Compacto + lista: linhas densas, sem mudar o espaçamento no hover */
-.compact-card-view.list-card-view,
-.compact-card-view.list-card-view:hover {
+/* Compacto + lista: linhas densas */
+.compact-card-view.list-card-view {
   padding: 0.5rem 0.75rem;
 }
